@@ -1,3 +1,7 @@
+# Private documents (kept locally only — repo is public)
+docs/pdf/
+*.pdf
+
 # Dependencies
 node_modules/
 .pnpm-store/
