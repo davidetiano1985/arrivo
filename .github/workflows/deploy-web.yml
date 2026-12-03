@@ -13,7 +13,8 @@ name: 🌐 Deploy Web — arrivoapp.it (hosting Aruba)
 #   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET   (login con Google)
 # Variabili facoltative (Settings → Variables):
 #   FTP_USER (default 1297966@aruba.it), FTP_HOST (default ftp.arrivoapp.it),
-#   FTP_DIR (default /www.arrivoapp.it), MAIL_FROM (default noreply@arrivoapp.it)
+#   FTP_DIR (default: cartella www.arrivoapp.it se esiste, altrimenti la radice FTP),
+#   APP_URL (default https://www.arrivoapp.it), MAIL_FROM (default noreply@arrivoapp.it)
 
 on:
   push:
@@ -37,7 +38,8 @@ jobs:
     env:
       FTP_USER: ${{ vars.FTP_USER || '1297966@aruba.it' }}
       FTP_HOST: ${{ vars.FTP_HOST || 'ftp.arrivoapp.it' }}
-      FTP_DIR: ${{ vars.FTP_DIR || '/www.arrivoapp.it' }}
+      FTP_DIR: ${{ vars.FTP_DIR }}
+      APP_URL: ${{ vars.APP_URL || 'https://www.arrivoapp.it' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +102,7 @@ jobs:
                 "user" => getenv("DB_USER"),
                 "pass" => getenv("DB_PASSWORD"),
               ],
-              "app_url" => "https://arrivoapp.it",
+              "app_url" => rtrim((string) getenv("APP_URL"), "/"),
               "admin_email" => strtolower(trim((string) getenv("ADMIN_EMAIL"))),
               "mail_from" => getenv("MAIL_FROM") ?: "noreply@arrivoapp.it",
               "mail_from_name" => "Arrivo",
@@ -109,6 +111,7 @@ jobs:
                 "client_id" => (string) getenv("GOOGLE_CLIENT_ID"),
                 "client_secret" => (string) getenv("GOOGLE_CLIENT_SECRET"),
               ],
+              "trust_proxy" => true,
               "debug" => false,
             ];
             file_put_contents("site/api/config.php", "<?php\nreturn " . var_export($c, true) . ";\n");
@@ -121,21 +124,31 @@ jobs:
           LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lftp > /dev/null
+          LFTP_SET="set ftp:ssl-allow yes; set ssl:verify-certificate no; set net:max-retries 3; set net:timeout 30;"
+          # Cartella del sito: su alcuni hosting Aruba è /www.<dominio>, su altri la radice FTP
+          if [ -z "$FTP_DIR" ]; then
+            if lftp -e "$LFTP_SET open --env-password -u '$FTP_USER' '$FTP_HOST'; cls -1 /; bye" | grep -qx 'www.arrivoapp.it/\?'; then
+              FTP_DIR=/www.arrivoapp.it
+            else
+              FTP_DIR=/
+            fi
+          fi
+          echo "Cartella FTP: $FTP_DIR"
           lftp -e "
             set ftp:ssl-allow yes;
             set ssl:verify-certificate no;
             set net:max-retries 3;
             set net:timeout 30;
             open --env-password -u '$FTP_USER' '$FTP_HOST';
-            mirror -R --parallel=4 --no-perms --verbose=1 site/ '$FTP_DIR/';
+            mirror -R --parallel=4 --no-perms --verbose=1 site/ '${FTP_DIR%/}/';
             bye
           "
 
       - name: Verifica sito
         run: |
           sleep 5
-          code=$(curl -s -o /dev/null -w '%{http_code}' https://arrivoapp.it/ || true)
-          health=$(curl -s https://arrivoapp.it/api/health || true)
+          code=$(curl -sL -o /dev/null -w '%{http_code}' "$APP_URL/" || true)
+          health=$(curl -sL "$APP_URL/api/health" || true)
           echo "Home: HTTP $code"
           echo "API:  $health"
           if [ "$code" != "200" ]; then

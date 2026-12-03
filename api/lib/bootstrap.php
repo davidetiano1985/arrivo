@@ -71,7 +71,7 @@ function config(string $key, $default = null)
 
 function app_url(): string
 {
-    return rtrim((string) config('app_url', 'https://arrivoapp.it'), '/');
+    return rtrim((string) config('app_url', 'https://www.arrivoapp.it'), '/');
 }
 
 if (!is_array($GLOBALS['__arrivo_config'])) {

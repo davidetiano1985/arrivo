@@ -15,7 +15,7 @@
 - Per qualsiasi locale food: ristoranti, pizzerie, sushi, pub, creperie, bakery, street food…
 - Modello di business: nessuna commissione per l'utente; commissioni sui locali.
 - Brand: nero `#000000` + arancione `#ff6b00`, premium, UI in italiano. Tagline: "Prenota · Ordina · Arriva".
-- Dominio: https://arrivoapp.it — Repo: `davidetiano1985/arrivo` (branch `main`).
+- Dominio: https://www.arrivoapp.it (il proxy Aruba manda sempre su https + www) — Repo: `davidetiano1985/arrivo` (branch `main`).
 
 ---
 
@@ -24,7 +24,7 @@
 | Layer | Tecnologia |
 |---|---|
 | Frontend | Next.js 14.2 App Router con **export statico** (`output: 'export'`), React 18, TypeScript, Tailwind |
-| API | **PHP** (7.4+ / 8.x) in `api/`, servita su `https://arrivoapp.it/api/...` |
+| API | **PHP** (7.4+ / 8.x) in `api/`, servita su `https://www.arrivoapp.it/api/...` |
 | DB | **MySQL** dell'hosting Aruba (PDO, migrazioni automatiche in `api/lib/db.php`) |
 | Auth | sessioni nel DB (cookie `arrivo_session` HttpOnly, 24h) — email/password + Google OAuth |
 | Email | `mail()` di PHP, mittente `noreply@arrivoapp.it` |
@@ -98,7 +98,7 @@ File chiave: `api/lib/auth.php`, `api/routes/auth.php`, `frontend/src/lib/auth-c
 **Google OAuth** (implementato in PHP, `api/routes/auth.php`)
 - Attivo solo se `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` sono nei secrets del deploy.
 - Stessa email = stesso account. Nome/cognome mancanti → `profileIncomplete = true` → `/completa-profilo`.
-- Callback (da registrare in Google Cloud): `https://arrivoapp.it/api/auth/callback/google`.
+- Callback (da registrare in Google Cloud): `https://www.arrivoapp.it/api/auth/callback/google`.
 - Errori → `/auth/error?error=OAuthCallbackError|OAuthSignin|AccessDenied`.
 
 **Protezione**
@@ -126,7 +126,7 @@ File chiave: `api/lib/auth.php`, `api/routes/auth.php`, `frontend/src/lib/auth-c
 2. cartella `site/` = sito statico + `.htaccess` + `api/` (senza test)
 3. genera `site/api/config.php` dai secrets (mai nel repo)
 4. upload FTP (lftp) nella cartella del sito su Aruba
-5. controllo `https://arrivoapp.it/` e `/api/health`
+5. controllo `https://www.arrivoapp.it/` e `/api/health`
 
 Secrets GitHub (Settings → Secrets and variables → Actions):
 `FTP_PASSWORD`, `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `ADMIN_EMAIL`; facoltativi `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
@@ -140,8 +140,8 @@ Variabili facoltative: `FTP_USER`, `FTP_HOST`, `FTP_DIR`, `DB_PORT`, `MAIL_FROM`
 Controlli rapidi:
 
 ```bash
-curl -s https://arrivoapp.it/api/health
-curl -s https://arrivoapp.it/api/auth/providers
+curl -s https://www.arrivoapp.it/api/health
+curl -s https://www.arrivoapp.it/api/auth/providers
 ```
 
 ---
@@ -182,9 +182,9 @@ curl -s https://arrivoapp.it/api/auth/providers
 ## 10. Da fare / priorità
 
 **Messa online (dicembre 2026)**
-1. Attivare l'hosting Aruba e il database MySQL; DNS di arrivoapp.it sui valori predefiniti Aruba (oggi puntano ancora alla vecchia VPS).
+1. Hosting Advanced e MySQL attivi (dic 2026): manca che il record A di arrivoapp.it punti all'hosting (89.46.109.15) invece che alla pagina di parcheggio Aruba.
 2. Inserire i secrets GitHub del deploy (sezione 7) e lanciare `deploy-web.yml`.
-3. Google OAuth: nuovo client secret in Google Cloud (quello vecchio era solo nel `.env` della VPS) e callback `https://arrivoapp.it/api/auth/callback/google`.
+3. Google OAuth: nuovo client secret in Google Cloud (quello vecchio era solo nel `.env` della VPS) e callback `https://www.arrivoapp.it/api/auth/callback/google`.
 4. Cambiare la password della casella SMTP (finita in passato nel repo pubblico).
 
 **Prodotto**

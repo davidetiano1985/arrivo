@@ -104,10 +104,15 @@ function client_ip(): string
 {
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
     $xff = (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
-    if ($xff !== '' && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
-        $first = trim(explode(',', $xff)[0]);
-        if (filter_var($first, FILTER_VALIDATE_IP) !== false) {
-            return $first;
+    // Dietro il proxy di Aruba REMOTE_ADDR è il proxy: l'IP vero è l'ultimo aggiunto
+    // in X-Forwarded-For (quello scritto dal proxy, non falsificabile dal client).
+    $behindProxy = (bool) config('trust_proxy', false)
+        || filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+    if ($xff !== '' && $behindProxy) {
+        $parts = explode(',', $xff);
+        $last = trim((string) end($parts));
+        if (filter_var($last, FILTER_VALIDATE_IP) !== false) {
+            return $last;
         }
     }
     return $ip;

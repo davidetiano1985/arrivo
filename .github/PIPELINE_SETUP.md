@@ -8,7 +8,7 @@ Push su `main` (frontend/, api/, deploy/) → `deploy-web.yml`: build statica Ne
 Secrets richiesti: `FTP_PASSWORD`, `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `ADMIN_EMAIL`.
 Facoltativi: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
 Variabili facoltative: `FTP_USER` (default `1297966@aruba.it`), `FTP_HOST` (default `ftp.arrivoapp.it`),
-`FTP_DIR` (default `/www.arrivoapp.it`), `DB_PORT`, `MAIL_FROM`.
+`FTP_DIR` (default: `/www.arrivoapp.it` se esiste, altrimenti la radice FTP), `APP_URL` (default `https://www.arrivoapp.it`), `DB_PORT`, `MAIL_FROM`.
 
 ## Workflow GitHub attivi
 

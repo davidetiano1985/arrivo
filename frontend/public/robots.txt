@@ -7,4 +7,4 @@ Disallow: /ristorante/
 Disallow: /profilo/
 Disallow: /api/
 
-Sitemap: https://arrivoapp.it/api/sitemap.xml
+Sitemap: https://www.arrivoapp.it/api/sitemap.xml

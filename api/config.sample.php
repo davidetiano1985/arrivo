@@ -13,7 +13,7 @@ return [
         'pass' => '',
     ],
     // URL pubblico del sito, senza slash finale
-    'app_url' => 'https://arrivoapp.it',
+    'app_url' => 'https://www.arrivoapp.it',
     // Email che diventa automaticamente super_admin e riceve le notifiche
     'admin_email' => '',
     // Mittente delle email (deve essere una casella del dominio su Aruba)
@@ -25,5 +25,8 @@ return [
         'client_id' => '',
         'client_secret' => '',
     ],
+    // true sull'hosting Aruba (sta dietro un proxy): l'IP del visitatore arriva in X-Forwarded-For
+    'trust_proxy' => false,
+
     'debug' => false,
 ];

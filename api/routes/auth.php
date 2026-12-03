@@ -231,7 +231,7 @@ route_get('/auth/google', function (): void {
     exit;
 });
 
-// Stesso callback del vecchio sito: https://arrivoapp.it/api/auth/callback/google
+// Callback da registrare in Google Cloud: https://www.arrivoapp.it/api/auth/callback/google
 route_get('/auth/callback/google', function (): void {
     $cookie = (string) ($_COOKIE[OAUTH_COOKIE] ?? '');
     setcookie(OAUTH_COOKIE, '', ['expires' => time() - 3600, 'path' => '/api/auth', 'secure' => is_https(), 'httponly' => true, 'samesite' => 'Lax']);

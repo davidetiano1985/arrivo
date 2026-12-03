@@ -6,7 +6,7 @@ import type { MetadataRoute } from 'next'
 export const dynamic = 'force-static'
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = 'https://arrivoapp.it'
+  const base = 'https://www.arrivoapp.it'
   const lastModified = new Date()
 
   return [

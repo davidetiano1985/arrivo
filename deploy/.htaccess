@@ -9,14 +9,8 @@ ErrorDocument 404 /404.html
   RewriteEngine On
   RewriteBase /
 
-  # ── HTTPS obbligatorio (controlla anche l'header del proxy per evitare loop) ──
-  RewriteCond %{HTTPS} !=on
-  RewriteCond %{HTTP:X-Forwarded-Proto} !https
-  RewriteRule ^(.*)$ https://arrivoapp.it/$1 [R=301,L]
-
-  # ── Dominio senza www ──
-  RewriteCond %{HTTP_HOST} ^www\.arrivoapp\.it$ [NC]
-  RewriteRule ^(.*)$ https://arrivoapp.it/$1 [R=301,L]
+  # HTTPS e "www." li impone già il proxy di Aruba (arrivoapp.it → https://www.arrivoapp.it):
+  # niente redirect qui, altrimenti si crea un giro infinito.
 
   # ── Pagine dinamiche dell'export statico ──
   # Next genera una sola pagina con segnaposto "_"; l'id vero viene letto dall'URL nel browser.
@@ -55,8 +49,8 @@ ErrorDocument 404 /404.html
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
-  Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://arrivoapp.it https://lh3.googleusercontent.com; font-src 'self' data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+  Header always set Strict-Transport-Security "max-age=63072000"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lh3.googleusercontent.com; font-src 'self' data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 
   # Le pagine HTML vanno sempre ricontrollate (dopo un deploy si vede subito la versione nuova)
   <FilesMatch "\.(html|txt)$">
