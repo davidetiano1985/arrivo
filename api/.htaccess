@@ -1,0 +1,24 @@
+Options -Indexes
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /api/
+
+  # Il front controller resta raggiungibile solo come destinazione interna
+  RewriteRule ^index\.php$ - [L]
+
+  # Tutto il resto (anche lib/, routes/, config.php) passa dal front controller:
+  # i file PHP interni non sono mai eseguibili direttamente.
+  RewriteRule ^(.*)$ index.php?__route=$1 [QSA,L]
+</IfModule>
+
+<FilesMatch "^(config|config\.sample)\.php$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

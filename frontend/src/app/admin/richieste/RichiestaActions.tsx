@@ -1,11 +1,20 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
 
-import { approvaRichiesta, rifiutaRichiesta } from './actions'
+import { refreshAdminStats } from '@/components/admin/types'
+import { apiPost, errorMessage } from '@/lib/api'
 
-export default function RichiestaActions({ id }: { id: string }) {
-  const [isPending, startTransition] = useTransition()
+export default function RichiestaActions({
+  id,
+  onDone,
+}: {
+  id:      string
+  /** Chiamata dopo un'approvazione/rifiuto riuscito (la pagina ricarica l'elenco). */
+  onDone?: () => void
+}) {
+  // true durante la chiamata all'API: niente doppi clic
+  const [isPending, setIsPending] = useState(false)
   const [rifiuto, setRifiuto] = useState(false)
   const [nota, setNota] = useState('')
   const [esito, setEsito] = useState<'approvata' | 'rifiutata' | null>(null)
@@ -26,31 +35,39 @@ export default function RichiestaActions({ id }: { id: string }) {
     )
   }
 
-  function handleApprova() {
-    setErrore('')
-    startTransition(async () => {
-      try {
-        const res = await approvaRichiesta(id)
-        if (res?.error) { setErrore(res.error); return }
-        setEsito('approvata')
-      } catch {
-        setErrore('Errore imprevisto.')
-      }
-    })
+  function completato(e: 'approvata' | 'rifiutata') {
+    setEsito(e)
+    refreshAdminStats()
+    onDone?.()
   }
 
-  function handleRifiuta() {
-    if (!rifiuto) { setRifiuto(true); return }
+  async function handleApprova() {
+    if (isPending) return
     setErrore('')
-    startTransition(async () => {
-      try {
-        const res = await rifiutaRichiesta(id, nota || undefined)
-        if (res?.error) { setErrore(res.error); return }
-        setEsito('rifiutata')
-      } catch {
-        setErrore('Errore imprevisto.')
-      }
-    })
+    setIsPending(true)
+    try {
+      await apiPost<{ ok: true }>(`/admin/requests/${encodeURIComponent(id)}/approve`)
+      completato('approvata')
+    } catch (err) {
+      setErrore(errorMessage(err))
+    } finally {
+      setIsPending(false)
+    }
+  }
+
+  async function handleRifiuta() {
+    if (!rifiuto) { setRifiuto(true); return }
+    if (isPending) return
+    setErrore('')
+    setIsPending(true)
+    try {
+      await apiPost<{ ok: true }>(`/admin/requests/${encodeURIComponent(id)}/reject`, { nota: nota.trim() })
+      completato('rifiutata')
+    } catch (err) {
+      setErrore(errorMessage(err))
+    } finally {
+      setIsPending(false)
+    }
   }
 
   return (
@@ -65,6 +82,7 @@ export default function RichiestaActions({ id }: { id: string }) {
           onChange={(e) => setNota(e.target.value)}
           placeholder="Nota (opzionale)"
           type="text"
+          maxLength={1000}
           value={nota}
         />
       )}
@@ -73,7 +91,7 @@ export default function RichiestaActions({ id }: { id: string }) {
         <button
           className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-black text-white transition hover:bg-emerald-600 disabled:opacity-50"
           disabled={isPending}
-          onClick={handleApprova}
+          onClick={() => void handleApprova()}
           type="button"
         >
           {isPending ? '…' : 'Approva'}
@@ -81,7 +99,7 @@ export default function RichiestaActions({ id }: { id: string }) {
         <button
           className="rounded-lg bg-black/10 px-3 py-1.5 text-xs font-black text-black/70 transition hover:bg-red-100 hover:text-red-700 disabled:opacity-50"
           disabled={isPending}
-          onClick={handleRifiuta}
+          onClick={() => void handleRifiuta()}
           type="button"
         >
           {isPending ? '…' : rifiuto ? 'Conferma rifiuto' : 'Rifiuta'}

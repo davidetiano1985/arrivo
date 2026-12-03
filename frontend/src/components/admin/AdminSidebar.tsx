@@ -2,24 +2,12 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useEffect, useRef, useState } from 'react'
-import { signOut } from 'next-auth/react'
+import { useEffect, useState } from 'react'
+
+import { signOut } from '@/lib/auth-client'
 
 import AdminCommandPalette from './AdminCommandPalette'
-
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-type Stats = {
-  totalUsers:          number
-  suspendedCount:      number
-  pendingRequests:     number
-  activeAlerts:        number
-  criticalAlerts:      number
-  usersHighAttempts:   number
-  failedLoginsTenMin:  number
-  totalRestaurants:    number
-  systemStatus:        'green' | 'yellow' | 'red'
-}
+import { useAdminStats } from './useAdminStats'
 
 // ── Status dot ────────────────────────────────────────────────────────────────
 
@@ -64,7 +52,8 @@ function NavItem({
   badge?:  { value: string | number; color?: 'neutral' | 'amber' | 'red' | 'green' }
   dot?:    'green' | 'yellow' | 'red' | 'blue'
 }) {
-  const pathname = usePathname()
+  // con trailingSlash il pathname può finire con "/"
+  const pathname = (usePathname() || '/').replace(/\/+$/, '') || '/'
   const isActive = href === '/admin'
     ? pathname === '/admin'
     : pathname.startsWith(href)
@@ -96,27 +85,14 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function AdminSidebar({
-  adminName, adminEmail, initialStats,
+  adminName, adminEmail,
 }: {
-  adminName:    string
-  adminEmail:   string
-  initialStats: Stats
+  adminName:  string
+  adminEmail: string
 }) {
-  const [stats,       setStats]       = useState<Stats>(initialStats)
-  const [searchOpen,  setSearchOpen]  = useState(false)
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  // Live-poll stats every 30 s
-  useEffect(() => {
-    async function poll() {
-      try {
-        const res = await fetch('/api/admin/stats', { cache: 'no-store' })
-        if (res.ok) setStats(await res.json())
-      } catch { /* keep stale */ }
-    }
-    timerRef.current = setInterval(poll, 30_000)
-    return () => { if (timerRef.current) clearInterval(timerRef.current) }
-  }, [])
+  // Statistiche live: GET /api/admin/stats al montaggio e poi ogni 60 s
+  const { stats } = useAdminStats()
+  const [searchOpen, setSearchOpen] = useState(false)
 
   // Global Ctrl+K / Cmd+K
   useEffect(() => {
@@ -130,12 +106,8 @@ export default function AdminSidebar({
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
-  // Derived badge colors
-  const securityColor: 'amber' | 'red' | 'neutral' =
-    stats.failedLoginsTenMin > 10 ? 'red' : stats.usersHighAttempts > 0 || stats.failedLoginsTenMin > 3 ? 'amber' : 'neutral'
-
-  const alertColor: 'red' | 'amber' | 'neutral' =
-    stats.criticalAlerts > 0 ? 'red' : stats.activeAlerts > 0 ? 'amber' : 'neutral'
+  // Finché le statistiche non arrivano niente pallino di stato e niente badge
+  const systemStatus = stats?.systemStatus
 
   return (
     <>
@@ -147,11 +119,12 @@ export default function AdminSidebar({
         {/* Logo row */}
         <div className="flex items-center gap-3 border-b border-white/[0.07] px-5 py-5">
           <Link href="/admin" className="flex items-center gap-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/arrivo_logo.svg" alt="Arrivo" className="h-6 w-auto" />
             <span className="text-[11px] font-black tracking-widest text-[#ff6b00]">CONTROL ROOM</span>
           </Link>
           <div className="ml-auto">
-            <Dot status={stats.systemStatus} pulse={stats.systemStatus === 'green'} />
+            {systemStatus && <Dot status={systemStatus} pulse={systemStatus === 'green'} />}
           </div>
         </div>
 
@@ -172,13 +145,13 @@ export default function AdminSidebar({
         {/* Navigation */}
         <nav className="flex-1 overflow-y-auto px-3 py-3">
 
-          <NavItem href="/admin" label="Dashboard" dot={stats.systemStatus} />
+          <NavItem href="/admin" label="Dashboard" dot={systemStatus} />
 
           <SectionLabel>Utenti</SectionLabel>
           <NavItem
             href="/admin/users"
             label="Tutti gli utenti"
-            badge={{ value: stats.totalUsers }}
+            badge={stats ? { value: stats.totalUsers } : undefined}
           />
           <NavItem href="/admin/clienti" label="Clienti" />
 
@@ -186,42 +159,18 @@ export default function AdminSidebar({
           <NavItem
             href="/admin/ristoranti"
             label="Ristoranti"
-            badge={{ value: stats.totalRestaurants }}
+            badge={stats ? { value: stats.totalRestaurants } : undefined}
           />
           <NavItem
             href="/admin/richieste"
             label="Richieste"
-            badge={stats.pendingRequests > 0
+            badge={stats && stats.pendingRequests > 0
               ? { value: stats.pendingRequests, color: 'amber' }
               : undefined}
           />
 
-          <SectionLabel>Sicurezza</SectionLabel>
-          <NavItem
-            href="/admin/sicurezza"
-            label="Sicurezza"
-            badge={stats.usersHighAttempts > 0
-              ? { value: stats.usersHighAttempts, color: securityColor }
-              : undefined}
-          />
-          <NavItem
-            href="/admin/alert"
-            label="Centro Alert"
-            badge={stats.activeAlerts > 0
-              ? { value: stats.activeAlerts, color: alertColor }
-              : undefined}
-          />
-
-          <SectionLabel>Analisi</SectionLabel>
-          <NavItem href="/admin/control-plane"  label="Pannello Controllo"  dot={stats.systemStatus} />
-          <NavItem href="/admin/intelligence"   label="Analisi"   />
-          <NavItem href="/admin/observability"  label="Monitoraggio"  />
-
           <SectionLabel>Sistema</SectionLabel>
-          <NavItem href="/admin/log"           label="Log Admin" />
-          <NavItem href="/admin/eventi"        label="Eventi Live"   dot="blue" />
-          <NavItem href="/admin/system-health" label="Stato Sistema" dot={stats.systemStatus} />
-          <NavItem href="/admin/deploy"        label="Deploy Info" />
+          <NavItem href="/admin/log" label="Log Admin" />
 
           <SectionLabel>Config</SectionLabel>
           <NavItem href="/admin/impostazioni" label="Impostazioni" />
@@ -232,7 +181,7 @@ export default function AdminSidebar({
           <p className="mb-0.5 truncate text-xs font-black text-white/70">{adminName}</p>
           <p className="mb-3 truncate text-[11px] font-bold text-white/30">{adminEmail}</p>
           <button
-            onClick={() => signOut({ callbackUrl: '/login' })}
+            onClick={() => void signOut({ callbackUrl: '/login' })}
             className="w-full rounded-xl px-3 py-2 text-left text-xs font-black text-white/40 transition hover:bg-red-600/20 hover:text-red-400"
           >
             Esci →
@@ -243,9 +192,10 @@ export default function AdminSidebar({
       {/* ── Mobile top bar ────────────────────────────────────────────────── */}
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/[0.07] bg-[#0d0d0d]/95 px-4 py-3 backdrop-blur md:hidden">
         <Link href="/admin" className="flex items-center gap-2">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/arrivo_logo.svg" alt="Arrivo" className="h-5 w-auto" />
           <span className="text-[11px] font-black tracking-widest text-[#ff6b00]">ADMIN</span>
-          <Dot status={stats.systemStatus} pulse />
+          {systemStatus && <Dot status={systemStatus} pulse />}
         </Link>
 
         <div className="flex items-center gap-2">
@@ -258,20 +208,24 @@ export default function AdminSidebar({
             </svg>
           </button>
 
-          <Link href="/admin/alert" className="relative rounded-xl border border-white/10 p-2 text-white/50 transition hover:text-white">
+          <Link
+            href="/admin/richieste"
+            aria-label="Richieste"
+            className="relative rounded-xl border border-white/10 p-2 text-white/50 transition hover:text-white"
+          >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
               <path d="M13.73 21a2 2 0 0 1-3.46 0" />
             </svg>
-            {stats.activeAlerts > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[9px] font-black text-white">
-                {stats.activeAlerts}
+            {stats && stats.pendingRequests > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-[9px] font-black text-black">
+                {stats.pendingRequests}
               </span>
             )}
           </Link>
 
           <button
-            onClick={() => signOut({ callbackUrl: '/login' })}
+            onClick={() => void signOut({ callbackUrl: '/login' })}
             className="rounded-xl border border-white/10 px-2.5 py-2 text-xs font-black text-white/50 transition hover:border-red-500/50 hover:text-red-400"
           >
             Esci

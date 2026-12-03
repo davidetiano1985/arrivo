@@ -1,11 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { signOut, useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, useTransition } from 'react'
 
-import { aggiornaProfilo, cambiaPassword } from './actions'
+import { aggiornaProfilo, cambiaPassword } from '@/lib/account-client'
+import { signOut, useSession } from '@/lib/auth-client'
 
 const roleLabel: Record<string, string> = {
   super_admin: 'Super Admin',
@@ -35,7 +35,7 @@ export default function ProfiloPage() {
   const [isPendingPassword, startPassword] = useTransition()
 
   useEffect(() => {
-    if (status === 'unauthenticated') router.push('/login')
+    if (status === 'unauthenticated') router.push('/login?callbackUrl=%2Fprofilo')
   }, [status, router])
 
   if (status === 'loading' || !session) {

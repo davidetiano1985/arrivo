@@ -13,16 +13,16 @@
  *
  * After save:
  *   1. DB updated (firstName, lastName, profileIncomplete=false)
- *   2. JWT refreshed via session.update() so the new values propagate immediately
+ *   2. Session refreshed via session.update() so the new values propagate immediately
  *   3. Router replaces current history entry with / (no back-button loop)
  */
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useSession } from 'next-auth/react'
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 
-import { completaProfiloGoogle } from './actions'
+import { completaProfiloGoogle } from '@/lib/account-client'
+import { useSession } from '@/lib/auth-client'
 
 function isStaleAction(err: unknown): boolean {
   const msg = ((err as Error)?.message ?? '').toLowerCase()
@@ -30,8 +30,14 @@ function isStaleAction(err: unknown): boolean {
 }
 
 export default function CompletaProfiloPage() {
-  const { update } = useSession()
+  const { data: session, status, update } = useSession()
   const router = useRouter()
+
+  // Regole del vecchio middleware: serve il login; chi ha già il profilo completo va in home
+  useEffect(() => {
+    if (status === 'unauthenticated') router.replace('/login?callbackUrl=%2Fcompleta-profilo')
+    else if (status === 'authenticated' && session && !session.user.profileIncomplete) router.replace('/')
+  }, [status, session, router])
 
   const [firstName, setFirstName] = useState('')
   const [lastName,  setLastName]  = useState('')
@@ -47,7 +53,7 @@ export default function CompletaProfiloPage() {
       try {
         const result = await completaProfiloGoogle(firstName, lastName)
         if (result.error) { setError(result.error); return }
-        // Refresh JWT → profileIncomplete becomes false in the session,
+        // Refresh session → profileIncomplete becomes false in the session,
         // then navigate home. router.replace prevents back-button loop.
         await update()
         router.replace('/')

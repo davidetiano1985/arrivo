@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { signIn, getSession } from 'next-auth/react'
+import { signIn, useSession } from '@/lib/auth-client'
 import { useState } from 'react'
 
 import GoogleSignInButton from '@/components/GoogleSignInButton'
@@ -56,6 +56,7 @@ export default function LoginForm({
   googleEnabled?: boolean
 }) {
   const router = useRouter()
+  const { update } = useSession()
   const [email, setEmail]                 = useState('')
   const [password, setPassword]           = useState('')
   const [errore, setErrore]               = useState('')
@@ -80,15 +81,16 @@ export default function LoginForm({
       })
 
       if (!result || result.error) {
-        setErrore('Email o password non corretti.')
+        // 429 = troppi tentativi: mostra il messaggio del server
+        setErrore(result?.status === 429 && result.error ? result.error : 'Email o password non corretti.')
         return
       }
 
-      const session = await getSession()
-      const role = (session?.user as { role?: string } | undefined)?.role ?? ''
-      const dest = ROLE_REDIRECT[role] ?? callbackUrl ?? '/'
+      const session = await update()
+      const role = session?.user.role ?? ''
+      const safeCallback = callbackUrl && callbackUrl.startsWith('/') && !callbackUrl.startsWith('//') ? callbackUrl : undefined
+      const dest = ROLE_REDIRECT[role] ?? safeCallback ?? '/'
       router.push(dest)
-      router.refresh()
     } catch {
       setErrore('Errore di rete. Controlla la connessione e riprova.')
     } finally {

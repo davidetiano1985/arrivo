@@ -15,8 +15,6 @@ jobs:
     name: 🌐 Frontend (Next.js)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_dummy
 
     steps:
       - uses: actions/checkout@v4
@@ -31,10 +29,6 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Generate Prisma client
-        working-directory: frontend
-        run: npx prisma generate
-
       - name: TypeScript
         working-directory: frontend
         run: npx tsc --noEmit
@@ -42,8 +36,7 @@ jobs:
       - name: ESLint
         working-directory: frontend
         run: npm run lint
-        # Build Next.js NON viene fatto in PR — Prisma richiede DB reale.
-        # Il build reale avviene sul VPS via deploy.sh con .env configurato.
+        # Build statico e test dell'API PHP: vedi ci.yml
 
   # ─── Android checks ──────────────────────────────────────────────────────────
   android:
@@ -91,7 +84,7 @@ jobs:
           )
           for pat in "${PATTERNS[@]}"; do
             if git diff --name-only ${{ github.event.pull_request.base.sha }}..HEAD | \
-              xargs grep -rl --include="*.ts" --include="*.js" --include="*.py" \
+              xargs grep -rl --include="*.ts" --include="*.js" --include="*.py" --include="*.php" \
               --include="*.env*" -iE "$pat" 2>/dev/null | grep -v ".env.example" | grep -q .; then
               echo "⚠ Possibile credenziale trovata: $pat"
               FOUND=1

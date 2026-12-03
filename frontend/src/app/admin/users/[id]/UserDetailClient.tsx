@@ -1,453 +1,241 @@
 'use client'
 
-import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
-import {
-  aggiornaRuolo,
-  togglaSospensione,
-  resetPassword,
-  resetTentativiLogin,
-  eliminaUtente,
-  forzaLogout,
-  modificaUtente,
-} from '../actions'
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
 
-// [Fix M1] super_admin excluded from dropdown. A super_admin can still HAVE
-// the role (shown as-is), but promotion via the UI is blocked.
-const RUOLI = ['gestore_locale', 'manager', 'staff', 'cliente'] as const
+import { useRequireAuth } from '@/lib/useRequireAuth'
+import { usePathSegment } from '@/lib/usePathSegment'
+import { CaricamentoAdmin, ErroreAdmin, PaginaAdmin, fmtData as fmt, fmtId, roleBadge, useApiData } from '../shared'
+import UserActions from './UserActions'
 
-type Props = {
-  userId:        string
-  isSelf:        boolean
-  currentRole:   string
-  suspended:     boolean
-  hasPassword:   boolean
-  loginAttempts: number
-  tokenVersion:  number
-  // Initial dati for edit form
-  firstName:     string
-  lastName:      string
-  email:         string
-  phone:         string
+type DettaglioUtente = {
+  user: {
+    id: string
+    numericId: number
+    firstName: string | null
+    lastName: string | null
+    name: string | null
+    email: string
+    phone: string | null
+    role: string
+    suspended: boolean
+    emailVerified: string | null
+    image: string | null
+    createdAt: string
+    updatedAt: string
+    loginAttempts: number
+    tokenVersion: number
+    hasPassword: boolean
+  }
+  isSelf: boolean
+  isGoogle: boolean
+  loginEvents: { id: string; createdAt: string; success: boolean; ipAddress: string | null; provider: string }[]
+  adminLogs: { id: string; createdAt: string; adminEmail: string; action: string; details: string | null }[]
+  restaurants: { id: string; name: string; slug: string; city: string | null; status: string }[]
 }
 
-type ModalConfig = {
-  title: string
-  message: string
-  confirmLabel: string
-  destructive?: boolean
-  onConfirm: () => Promise<void>
-} | null
+const ACTION_LABELS: Record<string, string> = {
+  ROLE_CHANGE:          'Cambio ruolo',
+  SUSPEND:              'Sospensione',
+  UNSUSPEND:            'Riattivazione',
+  DELETE_USER:          'Eliminazione',
+  RESET_PASSWORD:       'Reset password',
+  RESET_LOGIN_ATTEMPTS: 'Reset tentativi',
+  CREATE_USER:          'Creazione account',
+  APPROVA_RICHIESTA:    'Approva richiesta locale',
+  RIFIUTA_RICHIESTA:    'Rifiuta richiesta locale',
+  RESOLVE_ALERT:        'Risolvi alert',
+  CREATE_ALERT:         'Crea alert',
+  FORCE_LOGOUT:         'Forza logout',
+  VIEW_AS_USER:         'Visualizza come utente',
+  EDIT_USER:            'Modifica dati utente',
+}
 
-export default function UserDetailClient({
-  userId,
-  isSelf,
-  currentRole,
-  suspended,
-  hasPassword,
-  loginAttempts,
-  tokenVersion,
-  firstName,
-  lastName,
-  email,
-  phone,
-}: Props) {
-  const router = useRouter()
-  const [isPending, startTransition] = useTransition()
-  const [role, setRole] = useState(currentRole)
-  const [isSuspended, setIsSuspended] = useState(suspended)
-  const [attempts, setAttempts] = useState(loginAttempts)
-  const [tv, setTv] = useState(tokenVersion)
-  const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null)
-  const [modal, setModal] = useState<ModalConfig>(null)
+const TORNA_AGLI_UTENTI = { href: '/admin/users', label: 'Torna agli utenti' }
 
-  // Edit form state
-  const [editOpen, setEditOpen]       = useState(false)
-  const [editFirst, setEditFirst]     = useState(firstName)
-  const [editLast, setEditLast]       = useState(lastName)
-  const [editEmail, setEditEmail]     = useState(email)
-  const [editPhone, setEditPhone]     = useState(phone)
-  const [editConfirm, setEditConfirm] = useState(false)
+export default function UserDetailClient() {
+  const { ready } = useRequireAuth({ roles: ['super_admin'] })
+  const segment = usePathSegment('/admin/users/')
+  // usePathSegment è null anche prima del montaggio: distinguiamo "non ancora letto" da "mancante"
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
 
-  function showToast(msg: string, ok: boolean) {
-    setToast({ msg, ok })
-    setTimeout(() => setToast(null), 3500)
-  }
+  // /admin/users/create/ è una pagina vera, non un id
+  const userId = segment && segment !== 'create' ? segment : null
+  const path = ready && userId ? `/admin/users/${encodeURIComponent(userId)}` : null
+  const { data, error, status, loading, reload } = useApiData<DettaglioUtente>(path)
 
-  async function run(action: () => Promise<{ error?: string }>) {
-    const res = await action()
-    if (res?.error) {
-      showToast(res.error, false)
-    } else {
-      showToast('Operazione completata.', true)
-      startTransition(() => router.refresh())
+  if (!ready || !mounted) return <CaricamentoAdmin />
+  if (!userId) return <ErroreAdmin messaggio="Utente non trovato." indietro={TORNA_AGLI_UTENTI} />
+
+  // dati di un altro utente (navigazione tra dettagli): aspetta quelli giusti
+  const user = data && data.user.id === userId ? data : null
+  if (!user) {
+    if (error) {
+      return status === 404
+        ? <ErroreAdmin messaggio="Utente non trovato." indietro={TORNA_AGLI_UTENTI} />
+        : <ErroreAdmin messaggio={error} onRiprova={() => void reload()} indietro={TORNA_AGLI_UTENTI} />
     }
+    return <CaricamentoAdmin />
   }
 
-  function confirm(cfg: ModalConfig) {
-    setModal(cfg)
-  }
-
-  // ── Role change ─────────────────────────────────────────────────────────────
-  function handleRoleChange(newRole: string) {
-    if (newRole === role) return
-    confirm({
-      title:        'Cambia ruolo',
-      message:      `Cambiare il ruolo di questo utente da "${role}" a "${newRole}"?`,
-      confirmLabel: 'Cambia ruolo',
-      onConfirm: async () => {
-        const prev = role
-        setRole(newRole)
-        const res = await aggiornaRuolo(userId, newRole)
-        if (res?.error) { showToast(res.error, false); setRole(prev) }
-        else { showToast(`Ruolo aggiornato → ${newRole}`, true); startTransition(() => router.refresh()) }
-      },
-    })
-  }
-
-  // ── Suspend / unsuspend ──────────────────────────────────────────────────────
-  function handleSuspend() {
-    const willSuspend = !isSuspended
-    confirm({
-      title:        willSuspend ? 'Sospendi utente' : 'Riattiva utente',
-      message:      willSuspend
-        ? 'L\'utente non potrà più accedere. Confermare?'
-        : 'L\'utente potrà tornare ad accedere. Confermare?',
-      confirmLabel: willSuspend ? 'Sospendi' : 'Riattiva',
-      destructive:  willSuspend,
-      onConfirm: async () => {
-        const res = await togglaSospensione(userId, willSuspend)
-        if (res?.error) showToast(res.error, false)
-        else { setIsSuspended(willSuspend); showToast(willSuspend ? 'Utente sospeso.' : 'Utente riattivato.', true); startTransition(() => router.refresh()) }
-      },
-    })
-  }
-
-  // ── Reset password ───────────────────────────────────────────────────────────
-  function handleResetPassword() {
-    confirm({
-      title:        'Reset password',
-      message:      'Verrà inviata all\'utente un\'email con il link per impostare una nuova password.',
-      confirmLabel: 'Invia email',
-      onConfirm:    async () => run(() => resetPassword(userId)),
-    })
-  }
-
-  // ── Reset login attempts ─────────────────────────────────────────────────────
-  function handleResetAttempts() {
-    confirm({
-      title:        'Reset tentativi login',
-      message:      `Azzerare i ${attempts} tentativi di login falliti?`,
-      confirmLabel: 'Azzera',
-      onConfirm: async () => {
-        const res = await resetTentativiLogin(userId)
-        if (res?.error) showToast(res.error, false)
-        else { setAttempts(0); showToast('Tentativi azzerati.', true); startTransition(() => router.refresh()) }
-      },
-    })
-  }
-
-  // ── Force logout ─────────────────────────────────────────────────────────────
-  function handleForzaLogout() {
-    confirm({
-      title:        'Forza logout',
-      message:      'Il JWT verrà invalidato. L\'utente verrà disconnesso entro 5 minuti senza essere sospeso.',
-      confirmLabel: 'Forza logout',
-      destructive:  false,
-      onConfirm: async () => {
-        const res = await forzaLogout(userId)
-        if (res?.error) showToast(res.error, false)
-        else { setTv((v) => v + 1); showToast('JWT invalidato. L\'utente verrà disconnesso entro 5 min.', true); startTransition(() => router.refresh()) }
-      },
-    })
-  }
-
-  // ── Modifica dati ────────────────────────────────────────────────────────────
-  async function handleSalvaModifiche() {
-    const res = await modificaUtente(userId, {
-      firstName: editFirst,
-      lastName:  editLast,
-      email:     editEmail,
-      phone:     editPhone,
-    })
-    setEditConfirm(false)
-    setEditOpen(false)
-    if (res?.error) {
-      showToast(res.error, false)
-    } else {
-      showToast('Dati aggiornati con successo.', true)
-      startTransition(() => router.refresh())
-    }
-  }
-
-  // ── Delete user ──────────────────────────────────────────────────────────────
-  function handleDelete() {
-    confirm({
-      title:        'Elimina utente',
-      message:      'Questa azione è irreversibile. L\'utente e tutti i suoi dati verranno eliminati permanentemente.',
-      confirmLabel: 'Elimina definitivamente',
-      destructive:  true,
-      onConfirm: async () => {
-        const res = await eliminaUtente(userId)
-        if (res?.error) showToast(res.error, false)
-        else router.push('/admin/users')
-      },
-    })
-  }
-
-  const loading = isPending
+  const u = user.user
+  const isSelf = user.isSelf
+  const isGoogle = user.isGoogle
+  const method = isGoogle && !u.hasPassword
+    ? 'Solo Google'
+    : isGoogle && u.hasPassword
+    ? 'Google + Email'
+    : 'Email / Password'
 
   return (
-    <>
-      {/* Toast */}
-      {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 rounded-2xl px-5 py-3 text-sm font-black text-white shadow-2xl transition-all ${toast.ok ? 'bg-emerald-600' : 'bg-red-600'}`}>
-          {toast.msg}
-        </div>
-      )}
+    <PaginaAdmin>
+      <div className="mx-auto w-full max-w-4xl space-y-6">
 
-      {/* Confirm modal */}
-      {modal && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
-            <h2 className="text-lg font-black text-black">{modal.title}</h2>
-            <p className="mt-2 text-sm font-bold leading-relaxed text-black/60">{modal.message}</p>
-            <div className="mt-5 flex justify-end gap-3">
-              <button
-                className="rounded-xl border border-black/10 px-4 py-2 text-sm font-black text-black transition hover:bg-black/5"
-                onClick={() => setModal(null)}
-                disabled={loading}
-              >
-                Annulla
-              </button>
-              <button
-                className={`rounded-xl px-4 py-2 text-sm font-black text-white transition disabled:opacity-50 ${modal.destructive ? 'bg-red-600 hover:bg-red-700' : 'bg-[#ff6b00] hover:bg-[#e55f00]'}`}
-                onClick={async () => {
-                  const cfg = modal
-                  setModal(null)
-                  await cfg.onConfirm()
-                }}
-                disabled={loading}
-              >
-                {modal.confirmLabel}
-              </button>
+        {/* Back */}
+        <Link
+          href="/admin/users"
+          className="inline-flex items-center gap-1.5 text-xs font-black text-white/45 transition hover:text-white"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M19 12H5M12 19l-7-7 7-7"/>
+          </svg>
+          Torna agli utenti
+        </Link>
+
+        {/* Header card */}
+        <div className="rounded-2xl bg-[#ff6b00] p-5 sm:p-6">
+          <p className="text-xs font-black uppercase tracking-widest text-black/50">Dettaglio utente</p>
+          <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-black text-black sm:text-3xl">
+                {u.firstName ?? ''} {u.lastName ?? ''}
+              </h1>
+              <p className="mt-1 break-all text-sm font-bold text-black/70">{u.email}</p>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Edit confirm modal */}
-      {editConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
-            <h2 className="text-lg font-black text-black">Conferma modifiche</h2>
-            <p className="mt-2 text-sm font-bold leading-relaxed text-black/60">
-              Stai per salvare le seguenti modifiche. Confermare?
-            </p>
-            <ul className="mt-3 space-y-1 text-xs font-bold text-black/50">
-              <li><span className="text-black/30">Nome:</span> {editFirst} {editLast}</li>
-              <li><span className="text-black/30">Email:</span> {editEmail}</li>
-              <li><span className="text-black/30">Telefono:</span> {editPhone || '—'}</li>
-            </ul>
-            <div className="mt-5 flex justify-end gap-3">
-              <button
-                className="rounded-xl border border-black/10 px-4 py-2 text-sm font-black text-black transition hover:bg-black/5"
-                onClick={() => setEditConfirm(false)}
-              >
-                Annulla
-              </button>
-              <button
-                className="rounded-xl bg-[#ff6b00] px-4 py-2 text-sm font-black text-white transition hover:bg-[#e55f00]"
-                onClick={handleSalvaModifiche}
-              >
-                Salva modifiche
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Actions panel */}
-      <div className="space-y-4">
-
-        {/* Modifica dati */}
-        <div className="rounded-2xl bg-black/[0.03] p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <p className="text-xs font-black uppercase tracking-widest text-black/45">Modifica dati</p>
-            <button
-              className="rounded-xl border border-black/10 bg-white px-3 py-1.5 text-xs font-black text-black transition hover:bg-[#ff6b00] hover:text-white hover:border-[#ff6b00] disabled:opacity-50"
-              onClick={() => setEditOpen((v) => !v)}
-              disabled={loading}
-            >
-              {editOpen ? '✕ Chiudi' : '✏️ Modifica'}
-            </button>
-          </div>
-
-          {editOpen && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-[10px] font-black uppercase text-black/35">Nome</label>
-                  <input
-                    type="text"
-                    value={editFirst}
-                    onChange={(e) => setEditFirst(e.target.value)}
-                    className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold text-black outline-none focus:border-[#ff6b00]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] font-black uppercase text-black/35">Cognome</label>
-                  <input
-                    type="text"
-                    value={editLast}
-                    onChange={(e) => setEditLast(e.target.value)}
-                    className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold text-black outline-none focus:border-[#ff6b00]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-[10px] font-black uppercase text-black/35">Email</label>
-                <input
-                  type="email"
-                  value={editEmail}
-                  onChange={(e) => setEditEmail(e.target.value)}
-                  className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold text-black outline-none focus:border-[#ff6b00]"
-                />
-                {editEmail !== email && (
-                  <p className="mt-1 text-[10px] font-black text-amber-600">⚠ La modifica dell&apos;email invaliderà la verifica esistente.</p>
-                )}
-              </div>
-              <div>
-                <label className="mb-1 block text-[10px] font-black uppercase text-black/35">Telefono</label>
-                <input
-                  type="text"
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  placeholder="Opzionale"
-                  className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm font-bold text-black outline-none focus:border-[#ff6b00]"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  className="rounded-xl border border-black/10 px-4 py-2 text-sm font-black text-black transition hover:bg-black/5"
-                  onClick={() => {
-                    setEditFirst(firstName)
-                    setEditLast(lastName)
-                    setEditEmail(email)
-                    setEditPhone(phone)
-                    setEditOpen(false)
-                  }}
+            <div className="flex flex-col items-end gap-2">
+              <span className="font-mono text-sm font-black text-black/60">{fmtId(u.numericId)}</span>
+              <span className={`rounded-full px-3 py-1 text-xs font-black ${u.suspended ? 'bg-red-600 text-white' : 'bg-emerald-500 text-white'}`}>
+                {u.suspended ? 'Sospeso' : 'Attivo'}
+              </span>
+              {!isSelf && (
+                <Link
+                  href={`/admin/users/${u.id}/impersonate`}
+                  className="mt-1 rounded-xl border border-black/20 bg-black/10 px-3 py-1.5 text-xs font-black text-black transition hover:bg-black/20"
                 >
-                  Annulla
-                </button>
-                <button
-                  className="rounded-xl bg-[#ff6b00] px-4 py-2 text-sm font-black text-white transition hover:bg-[#e55f00] disabled:opacity-50"
-                  disabled={!editFirst.trim() || !editLast.trim() || !editEmail.trim()}
-                  onClick={() => setEditConfirm(true)}
-                >
-                  Salva modifiche
-                </button>
-              </div>
+                  👁 Visualizza come utente
+                </Link>
+              )}
             </div>
-          )}
+          </div>
         </div>
 
-        {/* Role */}
-        <div className="rounded-2xl bg-black/[0.03] p-4">
-          <p className="mb-3 text-xs font-black uppercase tracking-widest text-black/45">Ruolo</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              className="h-10 rounded-xl border border-black/10 bg-white px-3 text-sm font-black text-black outline-none focus:border-[#ff6b00] disabled:opacity-50"
-              value={role}
-              disabled={loading}
-              onChange={(e) => handleRoleChange(e.target.value)}
-            >
-              {RUOLI.map((r) => (
-                <option key={r} value={r}>{r}</option>
+        {/* Data + Actions grid */}
+        <div className="grid gap-6 lg:grid-cols-2">
+
+          {/* Data */}
+          <div className="rounded-2xl bg-white p-5 text-black">
+            <p className="mb-4 text-xs font-black uppercase tracking-widest text-black/45">Dati completi</p>
+            <dl className="space-y-3">
+              {[
+                ['ID numerico',         fmtId(u.numericId)],
+                ['ID database',         u.id],
+                ['Nome',                u.firstName ?? '—'],
+                ['Cognome',             u.lastName  ?? '—'],
+                ['Email',               u.email],
+                ['Telefono',            u.phone ?? '—'],
+                ['Ruolo',               null],
+                ['Metodo accesso',      method],
+                ['Email verificata',    isGoogle ? 'VERIFICATA ✓' : u.emailVerified ? fmt(u.emailVerified) : 'No'],
+                ['Registrato il',       fmt(u.createdAt)],
+                ['Ultimo aggiornamento', fmt(u.updatedAt)],
+                ['Tentativi login fail.', String(u.loginAttempts)],
+              ['Token version',        String(u.tokenVersion)],
+              ].map(([label, value]) => (
+                <div key={label} className="flex flex-col gap-0.5 border-b border-black/5 pb-2 last:border-0 last:pb-0">
+                  <dt className="text-xs font-black uppercase text-black/35">{label}</dt>
+                  <dd className="break-all text-sm font-bold text-black">
+                    {label === 'Ruolo' ? (
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-black ${roleBadge(u.role)}`}>{u.role}</span>
+                    ) : value}
+                  </dd>
+                </div>
               ))}
-            </select>
-            {isSelf && (
-              <span className="text-xs font-black text-black/40">⚠ Non puoi cambiare il tuo stesso ruolo da super_admin</span>
-            )}
+            </dl>
+          </div>
+
+          {/* Actions */}
+          <div className="rounded-2xl bg-white p-5 text-black">
+            <p className="mb-4 text-xs font-black uppercase tracking-widest text-black/45">Azioni super admin</p>
+            <UserActions
+              userId={u.id}
+              isSelf={isSelf}
+              currentRole={u.role}
+              suspended={u.suspended}
+              hasPassword={u.hasPassword}
+              loginAttempts={u.loginAttempts}
+              tokenVersion={u.tokenVersion}
+              firstName={u.firstName ?? ''}
+              lastName={u.lastName  ?? ''}
+              email={u.email}
+              phone={u.phone ?? ''}
+              refreshing={loading}
+              onChanged={reload}
+            />
           </div>
         </div>
 
-        {/* Account status */}
-        <div className="rounded-2xl bg-black/[0.03] p-4">
-          <p className="mb-3 text-xs font-black uppercase tracking-widest text-black/45">Stato account</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className={`rounded-full px-3 py-1.5 text-sm font-black ${isSuspended ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
-              {isSuspended ? '● Sospeso' : '● Attivo'}
-            </span>
-            <button
-              className={`rounded-xl px-4 py-2 text-sm font-black text-white transition disabled:opacity-50 ${isSuspended ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#ff6b00] hover:bg-[#e55f00]'}`}
-              disabled={loading || (isSelf && !isSuspended)}
-              onClick={handleSuspend}
-              title={isSelf && !isSuspended ? 'Non puoi sospendere te stesso' : undefined}
-            >
-              {isSuspended ? 'Riattiva account' : 'Sospendi account'}
-            </button>
-            {!isSelf && (
-              <button
-                className="rounded-xl border border-black/10 bg-white px-4 py-2 text-sm font-black text-black transition hover:bg-amber-50 hover:border-amber-400 hover:text-amber-700 disabled:opacity-50"
-                disabled={loading}
-                onClick={handleForzaLogout}
-                title={`Invalida JWT senza sospendere · tokenVersion: ${tv}`}
-              >
-                ⏏ Forza logout
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Login attempts */}
-        <div className="rounded-2xl bg-black/[0.03] p-4">
-          <p className="mb-3 text-xs font-black uppercase tracking-widest text-black/45">Tentativi login falliti</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className={`rounded-full px-3 py-1.5 text-sm font-black ${attempts > 5 ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-700'}`}>
-              {attempts} {attempts === 1 ? 'tentativo' : 'tentativi'}
-            </span>
-            {attempts > 0 && (
-              <button
-                className="rounded-xl border border-black/10 bg-white px-4 py-2 text-sm font-black text-black transition hover:bg-black hover:text-white disabled:opacity-50"
-                disabled={loading}
-                onClick={handleResetAttempts}
-              >
-                Azzera tentativi
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Password reset */}
-        {hasPassword && (
-          <div className="rounded-2xl bg-black/[0.03] p-4">
-            <p className="mb-3 text-xs font-black uppercase tracking-widest text-black/45">Password</p>
-            <button
-              className="rounded-xl border border-black/10 bg-white px-4 py-2 text-sm font-black text-black transition hover:bg-black hover:text-white disabled:opacity-50"
-              disabled={loading}
-              onClick={handleResetPassword}
-            >
-              Invia email reset password
-            </button>
+        {/* Login history */}
+        {user.loginEvents.length > 0 && (
+          <div className="rounded-2xl bg-white p-5 text-black">
+            <p className="mb-4 text-xs font-black uppercase tracking-widest text-black/45">Storico accessi (ultimi 20)</p>
+            <div className="space-y-2">
+              {user.loginEvents.map((ev) => (
+                <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/[0.03] px-4 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className={`h-2 w-2 rounded-full ${ev.success ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                    <span className="text-xs font-black text-black/60">{ev.provider}</span>
+                    {ev.ipAddress && (
+                      <span className="text-xs font-bold text-black/40 font-mono">{ev.ipAddress}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-black ${ev.success ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
+                      {ev.success ? 'Successo' : 'Fallito'}
+                    </span>
+                    <span className="text-xs font-bold text-black/40">{fmt(ev.createdAt)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
-        {/* Delete — always last, always red */}
-        {!isSelf && (
-          <div className="rounded-2xl border border-red-100 bg-red-50 p-4">
-            <p className="mb-1 text-xs font-black uppercase tracking-widest text-red-400">Zona pericolosa</p>
-            <p className="mb-3 text-xs font-bold text-red-400">Questa azione è irreversibile e non può essere annullata.</p>
-            <button
-              className="rounded-xl bg-red-600 px-4 py-2 text-sm font-black text-white transition hover:bg-red-700 disabled:opacity-50"
-              disabled={loading}
-              onClick={handleDelete}
-            >
-              Elimina utente
-            </button>
+        {/* Admin action history for this user */}
+        {user.adminLogs.length > 0 && (
+          <div className="rounded-2xl bg-white p-5 text-black">
+            <p className="mb-4 text-xs font-black uppercase tracking-widest text-black/45">
+              Storico azioni admin su questo utente
+            </p>
+            <div className="space-y-2">
+              {user.adminLogs.map((log) => (
+                <div key={log.id} className="flex flex-wrap items-start justify-between gap-2 rounded-xl bg-black/[0.03] px-4 py-3">
+                  <div>
+                    <p className="text-xs font-black text-black">
+                      {ACTION_LABELS[log.action] ?? log.action}
+                    </p>
+                    {log.details && (
+                      <p className="mt-0.5 text-xs font-bold text-black/50">{log.details}</p>
+                    )}
+                    <p className="mt-0.5 text-xs font-bold text-black/35">da {log.adminEmail}</p>
+                  </div>
+                  <span className="text-xs font-bold text-black/40 whitespace-nowrap">{fmt(log.createdAt)}</span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>
-    </>
+    </PaginaAdmin>
   )
 }

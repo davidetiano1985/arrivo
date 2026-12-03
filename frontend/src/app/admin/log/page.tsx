@@ -1,9 +1,19 @@
-import Link from 'next/link'
-import { getServerSession } from 'next-auth'
-import { redirect } from 'next/navigation'
+'use client'
 
-import { authOptions } from '@/lib/auth'
-import { prisma } from '@/lib/prisma'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState } from 'react'
+
+import Caricamento from '@/components/Caricamento'
+import type { AdminLogEntry } from '@/components/admin/types'
+import { apiGet, errorMessage, qs } from '@/lib/api'
+
+type LogsResponse = {
+  logs:       AdminLogEntry[]
+  total:      number
+  perPage:    number
+  nextCursor: string | null
+}
 
 const ACTION_LABELS: Record<string, { label: string; color: string }> = {
   ROLE_CHANGE:          { label: 'Cambio ruolo',        color: 'bg-blue-100 text-blue-800'      },
@@ -15,8 +25,6 @@ const ACTION_LABELS: Record<string, { label: string; color: string }> = {
   CREATE_USER:          { label: 'Creazione utente',     color: 'bg-purple-100 text-purple-800'  },
   APPROVA_RICHIESTA:    { label: 'Approva richiesta',    color: 'bg-emerald-100 text-emerald-800' },
   RIFIUTA_RICHIESTA:    { label: 'Rifiuta richiesta',    color: 'bg-red-100 text-red-700'         },
-  RESOLVE_ALERT:        { label: 'Risolvi alert',        color: 'bg-amber-100 text-amber-800'     },
-  CREATE_ALERT:         { label: 'Crea alert',           color: 'bg-orange-100 text-orange-800'   },
   FORCE_LOGOUT:         { label: 'Forza logout',         color: 'bg-violet-100 text-violet-800'   },
   VIEW_AS_USER:         { label: 'Visualizza come utente', color: 'bg-sky-100 text-sky-800'        },
   EDIT_USER:            { label: 'Modifica utente',      color: 'bg-indigo-100 text-indigo-800'   },
@@ -24,41 +32,43 @@ const ACTION_LABELS: Record<string, { label: string; color: string }> = {
   EDIT_LOCALE:          { label: 'Modifica locale',      color: 'bg-cyan-100 text-cyan-800'       },
 }
 
-function fmt(d: Date) {
-  return d.toLocaleString('it-IT', {
+/** Le azioni sui locali hanno come target l'id del locale, le altre l'id dell'utente. */
+const LOCALE_ACTIONS = ['CREATE_LOCALE', 'EDIT_LOCALE']
+
+function targetHref(log: AdminLogEntry): string {
+  return LOCALE_ACTIONS.indexOf(log.action) >= 0
+    ? `/admin/ristoranti/${log.targetId}`
+    : `/admin/users/${log.targetId}`
+}
+
+function fmt(iso: string) {
+  return new Date(iso).toLocaleString('it-IT', {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit',
   })
 }
 
-export default async function AdminLogPage({
-  searchParams,
-}: {
-  searchParams: { cursor?: string; action?: string }
-}) {
-  const session = await getServerSession(authOptions)
-  if (!session || (session.user as { role?: string })?.role !== 'super_admin') redirect('/login')
+function AdminLogContent() {
+  const searchParams = useSearchParams()
+  const actionFilter = searchParams?.get('action') ?? ''
+  const cursor       = searchParams?.get('cursor') ?? null  // id of last item in previous page
 
-  const perPage      = 50
-  const actionFilter = searchParams.action ?? ''
-  const cursor       = searchParams.cursor ?? null  // id of last item in previous page
+  const [data,  setData]  = useState<LogsResponse | null>(null)
+  const [error, setError] = useState('')
 
-  const where = actionFilter ? { action: actionFilter } : {}
+  useEffect(() => {
+    let alive = true
+    setError('')
+    apiGet<LogsResponse>(`/admin/logs${qs({ action: actionFilter, cursor })}`)
+      .then((res) => { if (alive) setData(res) })
+      .catch((err) => { if (alive) setError(errorMessage(err)) })
+    return () => { alive = false }
+  }, [actionFilter, cursor])
 
-  // Fetch perPage + 1 to detect if there's a next page
-  const [total, rawLogs] = await Promise.all([
-    prisma.adminLog.count({ where }),
-    prisma.adminLog.findMany({
-      where,
-      orderBy:  { createdAt: 'desc' },
-      take:     perPage + 1,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    }),
-  ])
-
-  const hasNextPage = rawLogs.length > perPage
-  const logs        = hasNextPage ? rawLogs.slice(0, perPage) : rawLogs
-  const nextCursor  = hasNextPage ? logs[logs.length - 1].id : null
+  const logs        = data?.logs ?? []
+  const total       = data?.total ?? 0
+  const hasNextPage = !!data?.nextCursor
+  const nextCursor  = data?.nextCursor ?? null
 
   function cursorLink(c: string | null) {
     const sp = new URLSearchParams()
@@ -106,10 +116,19 @@ export default async function AdminLogPage({
               </Link>
             )
           })}
-          <span className="ml-auto text-xs font-black text-white/30">{total} log totali</span>
+          <span className="ml-auto text-xs font-black text-white/30">{data ? `${total} log totali` : ''}</span>
         </div>
 
+        {error && (
+          <div className="mb-4 rounded-2xl border border-red-500/30 bg-red-500/[0.06] px-5 py-3 text-sm font-black text-red-400">
+            {error}
+          </div>
+        )}
+
         {/* Log table */}
+        {!data ? (
+          !error && <Caricamento variant="dark" pieno={false} />
+        ) : (
         <div className="overflow-hidden rounded-2xl bg-white text-black shadow-[0_8px_30px_rgba(0,0,0,0.25)]">
 
           {/* Desktop */}
@@ -146,7 +165,7 @@ export default async function AdminLogPage({
                       <td className="px-4 py-3">
                         {log.targetId ? (
                           <Link
-                            href={`/admin/users/${log.targetId}`}
+                            href={targetHref(log)}
                             className="text-xs font-bold text-[#ff6b00] hover:underline break-all"
                           >
                             {log.targetEmail}
@@ -221,7 +240,16 @@ export default async function AdminLogPage({
             </div>
           )}
         </div>
+        )}
       </div>
     </main>
+  )
+}
+
+export default function AdminLogPage() {
+  return (
+    <Suspense fallback={<Caricamento variant="dark" />}>
+      <AdminLogContent />
+    </Suspense>
   )
 }

@@ -1,130 +1,92 @@
+'use client'
+
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { getServerSession } from 'next-auth'
-import { redirect } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 
-import { authOptions } from '@/lib/auth'
-import { prisma } from '@/lib/prisma'
+import { qs } from '@/lib/api'
+import { useRequireAuth } from '@/lib/useRequireAuth'
 import UsersFilters from './UsersFilters'
-
-// ── helpers ───────────────────────────────────────────────────────────────────
-
-function roleBadge(role: string) {
-  const map: Record<string, string> = {
-    super_admin:    'bg-[#ff6b00] text-white',
-    gestore_locale: 'bg-black text-white',
-    manager:        'bg-blue-100 text-blue-800',
-    staff:          'bg-emerald-100 text-emerald-800',
-    cliente:        'bg-gray-100 text-gray-700',
-  }
-  return map[role] ?? 'bg-black/10 text-black'
-}
-
-function formatDate(d: Date) {
-  return d.toLocaleString('it-IT', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  })
-}
-
-function fmtId(n: number) {
-  return `#${String(n).padStart(6, '0')}`
-}
+import { CaricamentoAdmin, ErroreAdmin, PaginaAdmin, fmtData, fmtId, roleBadge, useApiData } from './shared'
 
 type SortField = 'numericId' | 'firstName' | 'lastName' | 'email' | 'role' | 'createdAt' | 'suspended'
 
+type UtenteLista = {
+  id: string
+  numericId: number
+  firstName: string | null
+  lastName: string | null
+  email: string
+  phone: string | null
+  role: string
+  suspended: boolean
+  createdAt: string
+  hasPassword: boolean
+}
+
+type RispostaUtenti = {
+  users: UtenteLista[]
+  totalAll: number
+  totalFiltered: number
+  activeCount: number
+  suspendedCount: number
+  perPage: number
+  hasNextPage: boolean
+  nextCursor: number | null
+}
+
+// perPage=0 ("Tutti") rimosso — a regime troppi dati. Massimo 100.
+const VALID_PER_PAGE = [25, 50, 100]
+
 // ── page ──────────────────────────────────────────────────────────────────────
 
-export default async function AdminUsersPage({
-  searchParams,
-}: {
-  searchParams: {
-    cursor?: string  // numericId (string) of last item in previous page
-    perPage?: string
-    search?: string
-    role?: string
-    status?: string
-    sort?: string
-    order?: string
-  }
-}) {
-  // Belt-and-suspenders auth check — layout already guards, this prevents
-  // any future accidental exposure if the layout guard is ever refactored
-  const session = await getServerSession(authOptions)
-  const sessionRole = (session?.user as { role?: string })?.role
-  if (!session || sessionRole !== 'super_admin') redirect('/login')
+export default function AdminUsersPage() {
+  return (
+    <Suspense fallback={<CaricamentoAdmin />}>
+      <AdminUsersContent />
+    </Suspense>
+  )
+}
 
-  // Cursor-based pagination: cursor = numericId of last item in previous page
-  const cursorNumericId = searchParams.cursor ? parseInt(searchParams.cursor, 10) : null
-  // perPage=0 ("Tutti") removed — OOM risk at scale. Cap at 100.
-  const VALID_PER_PAGE = [25, 50, 100]
-  const perPage = VALID_PER_PAGE.includes(parseInt(searchParams.perPage ?? '25', 10))
-    ? parseInt(searchParams.perPage ?? '25', 10)
-    : 25
-  const search  = searchParams.search?.trim() ?? ''
-  const roleFilter   = searchParams.role   ?? ''
-  const statusFilter = searchParams.status ?? ''
-  const sort    = (searchParams.sort  as SortField) || 'createdAt'
-  const order   = (searchParams.order === 'asc' ? 'asc' : 'desc') as 'asc' | 'desc'
+function AdminUsersContent() {
+  const { ready } = useRequireAuth({ roles: ['super_admin'] })
+  const searchParams = useSearchParams()
 
-  // ── Build where clause ──────────────────────────────────────────────────────
-  const numericSearch =
-    search.startsWith('#')
-      ? parseInt(search.slice(1), 10)
-      : /^\d+$/.test(search)
-      ? parseInt(search, 10)
-      : null
+  // Paginazione a cursore: cursor = numericId dell'ultimo elemento della pagina precedente
+  const cursorParsed = parseInt(searchParams.get('cursor') ?? '', 10)
+  const cursorNumericId = cursorParsed > 0 ? cursorParsed : null
+  const perPageParsed = parseInt(searchParams.get('perPage') ?? '25', 10)
+  const perPage = VALID_PER_PAGE.includes(perPageParsed) ? perPageParsed : 25
+  const search       = searchParams.get('search')?.trim() ?? ''
+  const roleFilter   = searchParams.get('role')   ?? ''
+  const statusFilter = searchParams.get('status') ?? ''
+  const sort  = (searchParams.get('sort') as SortField | null) || 'createdAt'
+  const order = searchParams.get('order') === 'asc' ? 'asc' : 'desc'
 
-  const where = {
-    ...(roleFilter   ? { role: roleFilter as never } : {}),
-    ...(statusFilter === 'attivo'  ? { suspended: false } : {}),
-    ...(statusFilter === 'sospeso' ? { suspended: true  } : {}),
-    ...(search
-      ? {
-          OR: [
-            ...(numericSearch !== null && !isNaN(numericSearch)
-              ? [{ numericId: numericSearch }]
-              : []),
-            { firstName: { contains: search, mode: 'insensitive' as const } },
-            { lastName:  { contains: search, mode: 'insensitive' as const } },
-            { email:     { contains: search, mode: 'insensitive' as const } },
-          ],
-        }
-      : {}),
+  const path = ready
+    ? '/admin/users' + qs({
+        search,
+        role: roleFilter,
+        status: statusFilter,
+        sort,
+        order,
+        perPage,
+        cursor: cursorNumericId,
+      })
+    : null
+  const { data, error, loading, reload } = useApiData<RispostaUtenti>(path)
+
+  if (!ready) return <CaricamentoAdmin />
+  if (!data) {
+    if (error) return <ErroreAdmin messaggio={error} onRiprova={() => void reload()} />
+    return <CaricamentoAdmin />
   }
 
-  const [totalAll, totalFiltered, activeCount, suspendedCount] = await Promise.all([
-    prisma.user.count(),
-    prisma.user.count({ where }),
-    prisma.user.count({ where: { suspended: false } }),
-    prisma.user.count({ where: { suspended: true  } }),
-  ])
-
-  // Cursor pagination: fetch perPage+1 to detect next page.
-  // Uses Prisma cursor on numericId (unique integer, stable for forward-only pagination).
-  // For arbitrary sort fields we add numericId as tiebreaker so cursor is always unambiguous.
-  const rawUsers = await prisma.user.findMany({
-    where,
-    orderBy: [{ [sort]: order }, { numericId: order }],
-    take: perPage + 1,
-    ...(cursorNumericId
-      ? { cursor: { numericId: cursorNumericId }, skip: 1 }
-      : {}),
-    select: {
-      id: true, numericId: true, firstName: true, lastName: true,
-      email: true, phone: true, role: true, suspended: true,
-      createdAt: true, password: true,
-    },
-  })
-
-  const hasNextPage = rawUsers.length > perPage
-  const users       = hasNextPage ? rawUsers.slice(0, perPage) : rawUsers
-  const nextCursor  = hasNextPage ? users[users.length - 1].numericId : null
-  const totalPages  = 1 // kept for display compat; not used for nav
+  const { users, totalAll, totalFiltered, activeCount, suspendedCount, hasNextPage, nextCursor } = data
 
   function sortLink(field: SortField) {
     const newOrder = sort === field && order === 'asc' ? 'desc' : 'asc'
-    const sp = new URLSearchParams(searchParams as Record<string, string>)
+    const sp = new URLSearchParams(searchParams.toString())
     sp.set('sort', field)
     sp.set('order', newOrder)
     sp.delete('cursor')  // reset pagination when sort changes
@@ -137,7 +99,7 @@ export default async function AdminUsersPage({
   }
 
   function cursorLink(c: number | null) {
-    const sp = new URLSearchParams(searchParams as Record<string, string>)
+    const sp = new URLSearchParams(searchParams.toString())
     if (c) sp.set('cursor', String(c)); else sp.delete('cursor')
     return `/admin/users?${sp.toString()}`
   }
@@ -155,7 +117,7 @@ export default async function AdminUsersPage({
   ]
 
   return (
-    <main className="min-h-screen w-full overflow-x-hidden bg-black px-4 py-6 text-white sm:px-6 sm:py-8">
+    <PaginaAdmin>
       <section className="mx-auto w-full max-w-7xl">
 
         {/* Header */}
@@ -195,9 +157,20 @@ export default async function AdminUsersPage({
         {/* Main card */}
         <div className="rounded-2xl bg-white p-5 text-black shadow-[0_8px_30px_rgba(0,0,0,0.25)]">
 
-          <Suspense>
-            <UsersFilters totalUsers={totalAll} totalFiltered={totalFiltered} />
-          </Suspense>
+          <UsersFilters totalUsers={totalAll} totalFiltered={totalFiltered} loading={loading} />
+
+          {error && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3" role="alert">
+              <p className="text-sm font-bold text-red-700">{error}</p>
+              <button
+                type="button"
+                className="rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-black text-red-600 transition hover:bg-red-100"
+                onClick={() => void reload()}
+              >
+                Riprova
+              </button>
+            </div>
+          )}
 
           {/* ── Mobile: cards ── */}
           <div className="grid gap-4 xl:hidden">
@@ -228,9 +201,9 @@ export default async function AdminUsersPage({
                     {u.suspended ? 'sospeso' : 'attivo'}
                   </span>
                   <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-xs font-black text-black/50">
-                    {u.password === null ? 'Google' : 'Email'}
+                    {!u.hasPassword ? 'Google' : 'Email'}
                   </span>
-                  <span className="ml-auto text-xs font-bold text-black/40">{formatDate(u.createdAt)}</span>
+                  <span className="ml-auto text-xs font-bold text-black/40">{fmtData(u.createdAt)}</span>
                 </div>
               </Link>
             ))}
@@ -266,7 +239,7 @@ export default async function AdminUsersPage({
                     {users.map((u) => (
                       <tr key={u.id} className="border-t border-black/6 transition hover:bg-[#ff6b00]/5">
                         <td className="px-4 py-3 font-mono text-xs font-black text-black/50">{fmtId(u.numericId)}</td>
-                        <td className="px-4 py-3 text-xs font-bold text-black/55 whitespace-nowrap">{formatDate(u.createdAt)}</td>
+                        <td className="px-4 py-3 text-xs font-bold text-black/55 whitespace-nowrap">{fmtData(u.createdAt)}</td>
                         <td className="px-4 py-3 font-black text-black">{u.firstName ?? '—'}</td>
                         <td className="px-4 py-3 font-bold text-black/70">{u.lastName ?? '—'}</td>
                         <td className="px-4 py-3 font-bold text-black/65 break-all max-w-[200px]">{u.email}</td>
@@ -275,8 +248,8 @@ export default async function AdminUsersPage({
                           <span className={`rounded-full px-2.5 py-0.5 text-xs font-black whitespace-nowrap ${roleBadge(u.role)}`}>{u.role}</span>
                         </td>
                         <td className="px-4 py-3">
-                          <span className={`rounded-full px-2.5 py-0.5 text-xs font-black ${u.password === null ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>
-                            {u.password === null ? 'Google' : 'Email'}
+                          <span className={`rounded-full px-2.5 py-0.5 text-xs font-black ${!u.hasPassword ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-600'}`}>
+                            {!u.hasPassword ? 'Google' : 'Email'}
                           </span>
                         </td>
                         <td className="px-4 py-3">
@@ -328,6 +301,6 @@ export default async function AdminUsersPage({
           )}
         </div>
       </section>
-    </main>
+    </PaginaAdmin>
   )
 }

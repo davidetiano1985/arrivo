@@ -1,10 +1,24 @@
-import Link from 'next/link'
-import { getServerSession } from 'next-auth'
-import { redirect } from 'next/navigation'
+'use client'
 
-import { authOptions } from '@/lib/auth'
-import { prisma } from '@/lib/prisma'
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+
+import Caricamento from '@/components/Caricamento'
+import { apiGet, errorMessage } from '@/lib/api'
+import { useRequireAuth } from '@/lib/useRequireAuth'
 import RistoranteEditForm from './RistoranteEditForm'
+
+type Ristorante = {
+  id: string
+  name: string
+  slug: string
+  tipo: string | null
+  city: string | null
+  address: string | null
+  phone: string | null
+  email: string | null
+  status: string
+}
 
 const statusConfig: Record<string, { label: string; dot: string; text: string }> = {
   pending:  { label: 'In attesa', dot: 'bg-amber-400',   text: 'text-amber-600' },
@@ -12,21 +26,41 @@ const statusConfig: Record<string, { label: string; dot: string; text: string }>
   rejected: { label: 'Non approvato', dot: 'bg-red-400', text: 'text-red-600' },
 }
 
-export default async function RistorantePage() {
-  const session = await getServerSession(authOptions)
-  const role = (session?.user as { role?: string })?.role
+export default function RistorantePage() {
+  const { session, ready } = useRequireAuth({ roles: ['gestore_locale', 'super_admin'] })
+  const [restaurant, setRestaurant] = useState<Ristorante | null>(null)
+  const [caricato, setCaricato] = useState(false)
+  const [errore, setErrore] = useState('')
 
-  if (!session || (role !== 'gestore_locale' && role !== 'super_admin')) {
-    redirect('/login')
+  useEffect(() => {
+    if (!ready) return
+    let annullato = false
+    apiGet<{ ristorante: Ristorante | null }>('/gestore/locale')
+      .then((res) => {
+        if (annullato) return
+        setRestaurant(res.ristorante)
+        setCaricato(true)
+      })
+      .catch((err) => {
+        if (annullato) return
+        setErrore(errorMessage(err))
+        setCaricato(true)
+      })
+    return () => {
+      annullato = true
+    }
+  }, [ready])
+
+  if (!ready || !session || !caricato) {
+    return (
+      <main className="min-h-screen bg-black text-white">
+        <Caricamento variant="dark" />
+      </main>
+    )
   }
 
-  const userId = (session.user as { id: string }).id
-  const restaurant = await prisma.restaurant.findFirst({
-    where: { ownerId: userId },
-  })
-
-  const firstName = (session.user as { firstName?: string })?.firstName
-    || session.user?.name?.split(' ')[0]
+  const firstName = session.user.firstName
+    || session.user.name?.split(' ')[0]
     || ''
 
   return (
@@ -46,7 +80,12 @@ export default async function RistorantePage() {
           </h1>
         </div>
 
-        {!restaurant ? (
+        {errore ? (
+          <div className="rounded-[2rem] border border-white/8 bg-white/[0.04] px-8 py-12 text-center">
+            <h2 className="text-xl font-black text-white">Impossibile caricare il locale</h2>
+            <p className="mt-2 text-sm font-bold text-white/45 leading-6">{errore}</p>
+          </div>
+        ) : !restaurant ? (
           /* ── Nessun locale collegato ── */
           <div className="rounded-[2rem] border border-white/8 bg-white/[0.04] px-8 py-12 text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/8">

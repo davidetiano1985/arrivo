@@ -1,9 +1,9 @@
 'use client'
 
-import { useSession } from 'next-auth/react'
 import { useState, useTransition } from 'react'
 
-import { completaProfiloGoogle } from '@/app/completa-profilo/actions'
+import { completaProfiloGoogle } from '@/lib/account-client'
+import { useSession } from '@/lib/auth-client'
 
 function isStaleAction(err: unknown): boolean {
   const msg = ((err as Error)?.message ?? '').toLowerCase()
@@ -33,7 +33,7 @@ export default function CompleteProfileGuard() {
       try {
         const result = await completaProfiloGoogle(firstName, lastName)
         if (result.error) { setError(result.error); return }
-        // Refresh JWT so profileIncomplete becomes false in the session.
+        // Refresh session so profileIncomplete becomes false in the session.
         // The jwt 'update' trigger re-reads from DB → returns false.
         await update()
       } catch (err) {

@@ -10,9 +10,12 @@ const PER_PAGE_OPTIONS = [25, 50, 100] as const
 export default function UsersFilters({
   totalUsers,
   totalFiltered,
+  loading = false,
 }: {
   totalUsers: number
   totalFiltered: number
+  /** true mentre la pagina ricarica i dati dall'API */
+  loading?: boolean
 }) {
   const router   = useRouter()
   const pathname = usePathname()
@@ -115,7 +118,7 @@ export default function UsersFilters({
           </button>
         )}
 
-        {isPending && (
+        {(isPending || loading) && (
           <span className="text-xs font-black text-black/40 animate-pulse">Carico…</span>
         )}
 

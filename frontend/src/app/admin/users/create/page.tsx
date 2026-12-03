@@ -1,16 +1,17 @@
-import Link from 'next/link'
-import { redirect } from 'next/navigation'
-import { getServerSession } from 'next-auth'
+'use client'
 
-import { authOptions } from '@/lib/auth'
+import Link from 'next/link'
+
+import { useRequireAuth } from '@/lib/useRequireAuth'
+import { CaricamentoAdmin, PaginaAdmin } from '../shared'
 import CreateUserForm from './CreateUserForm'
 
-export default async function CreateUserPage() {
-  const session = await getServerSession(authOptions)
-  if (!session || (session.user as { role?: string })?.role !== 'super_admin') redirect('/login')
+export default function CreateUserPage() {
+  const { ready } = useRequireAuth({ roles: ['super_admin'] })
+  if (!ready) return <CaricamentoAdmin />
 
   return (
-    <main className="min-h-screen w-full overflow-x-hidden bg-black px-4 py-6 text-white sm:px-6 sm:py-8">
+    <PaginaAdmin>
       <div className="mx-auto w-full max-w-lg">
 
         <Link
@@ -27,7 +28,7 @@ export default async function CreateUserPage() {
           <p className="text-xs font-black uppercase tracking-widest text-[#ff6b00]">Super admin</p>
           <h1 className="mt-2 text-2xl font-black text-black">Crea utente</h1>
           <p className="mt-1 text-sm font-bold text-black/50">
-            L'utente riceverà un'email per impostare la password.
+            L&apos;utente riceverà un&apos;email per impostare la password.
           </p>
 
           <div className="mt-6">
@@ -35,6 +36,6 @@ export default async function CreateUserPage() {
           </div>
         </div>
       </div>
-    </main>
+    </PaginaAdmin>
   )
 }

@@ -1,9 +1,10 @@
 User-agent: *
 Allow: /
+Allow: /api/sitemap.xml
 
 Disallow: /admin/
 Disallow: /ristorante/
 Disallow: /profilo/
 Disallow: /api/
 
-Sitemap: https://arrivoapp.it/sitemap.xml
+Sitemap: https://arrivoapp.it/api/sitemap.xml

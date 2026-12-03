@@ -1,6 +1,6 @@
 'use client'
 
-import { signIn } from 'next-auth/react'
+import { signIn } from '@/lib/auth-client'
 import { useRef, useState } from 'react'
 
 const GoogleIcon = () => (

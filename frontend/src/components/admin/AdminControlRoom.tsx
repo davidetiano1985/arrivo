@@ -1,28 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
 
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-type DashData = {
-  totalUsers:           number
-  newUsers24h:          number
-  suspendedCount:       number
-  pendingRequests:      number
-  failedLoginsLastHour: number
-  successLoginsLastHour:number
-  failedLoginsTenMin:   number
-  usersHighAttempts:    number
-  activeAlerts:         number
-  criticalAlerts:       number
-  totalRestaurants:     number
-  systemStatus:         'green' | 'yellow' | 'red'
-}
+import type { AdminStats, SystemStatus } from './types'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function StatusPill({ status }: { status: 'green' | 'yellow' | 'red' }) {
+function StatusPill({ status }: { status: SystemStatus }) {
   const map = {
     green:  { dot: 'bg-emerald-500', label: 'ONLINE',   bg: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' },
     yellow: { dot: 'bg-amber-400',   label: 'ATTENZIONE', bg: 'bg-amber-400/10 border-amber-400/30 text-amber-400' },
@@ -80,36 +64,17 @@ function MetricCard({
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export default function AdminControlRoom({ initialData }: { initialData: DashData }) {
-  const [data,       setData]       = useState<DashData>(initialData)
-  const [lastUpdate, setLastUpdate] = useState(new Date())
-  const [tick,       setTick]       = useState(0)    // forces re-render for clock
-  const timerRef  = useRef<ReturnType<typeof setInterval> | null>(null)
-  const clockRef  = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  // Fetch live stats every 30 s
-  useEffect(() => {
-    async function refresh() {
-      try {
-        const res = await fetch('/api/admin/stats', { cache: 'no-store' })
-        if (res.ok) {
-          const stats = await res.json()
-          setData((prev) => ({ ...prev, ...stats }))
-          setLastUpdate(new Date())
-        }
-      } catch { /* keep stale */ }
-    }
-
-    timerRef.current = setInterval(refresh, 30_000)
-    return () => { if (timerRef.current) clearInterval(timerRef.current) }
-  }, [])
-
-  // Clock tick every second (for "last update" display)
-  useEffect(() => {
-    clockRef.current = setInterval(() => setTick((t) => t + 1), 1000)
-    return () => { if (clockRef.current) clearInterval(clockRef.current) }
-  }, [])
-
+/**
+ * Dashboard live. I dati arrivano dalla pagina (useAdminStats: GET /api/admin/stats
+ * al montaggio e poi ogni 60 s), qui vengono solo mostrati.
+ */
+export default function AdminControlRoom({
+  data,
+  lastUpdate,
+}: {
+  data:       AdminStats
+  lastUpdate: Date | null
+}) {
   const loginTotal = data.successLoginsLastHour + data.failedLoginsLastHour
   const failRate   = loginTotal > 0
     ? Math.round((data.failedLoginsLastHour / loginTotal) * 100)
@@ -121,14 +86,16 @@ export default function AdminControlRoom({ initialData }: { initialData: DashDat
       {/* ── Status bar ─────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center gap-3">
         <StatusPill status={data.systemStatus} />
-        <span className="text-xs font-bold text-white/25">
-          Aggiornato: {lastUpdate.toLocaleTimeString('it-IT')}
-        </span>
-        <span className="text-xs font-bold text-white/15">(polling ogni 30s)</span>
+        {lastUpdate && (
+          <span className="text-xs font-bold text-white/25">
+            Aggiornato: {lastUpdate.toLocaleTimeString('it-IT')}
+          </span>
+        )}
+        <span className="text-xs font-bold text-white/15">(polling ogni 60s)</span>
       </div>
 
       {/* ── Metric grid ────────────────────────────────────────────────────── */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 
         {/* COLUMN 1 — Users */}
         <div className="space-y-3">
@@ -159,19 +126,16 @@ export default function AdminControlRoom({ initialData }: { initialData: DashDat
             label="Login FAIL / 1h"
             value={`${data.failedLoginsLastHour} (${failRate}%)`}
             status={failRate > 50 ? 'red' : failRate > 20 ? 'yellow' : 'neutral'}
-            href="/admin/sicurezza"
           />
           <MetricCard
             label="Attacchi / 10min"
             value={data.failedLoginsTenMin}
             status={data.failedLoginsTenMin > 10 ? 'red' : data.failedLoginsTenMin > 3 ? 'yellow' : 'neutral'}
-            href="/admin/sicurezza"
           />
           <MetricCard
             label="Utenti a rischio"
             value={data.usersHighAttempts}
             status={data.usersHighAttempts > 0 ? 'yellow' : 'neutral'}
-            href="/admin/sicurezza"
           />
         </div>
 
@@ -185,40 +149,19 @@ export default function AdminControlRoom({ initialData }: { initialData: DashDat
             status={data.pendingRequests > 0 ? 'yellow' : 'neutral'}
             href="/admin/richieste"
           />
-          <Link
-            href="/admin/system-health"
-            className="flex items-center justify-between rounded-2xl border border-white/[0.07] bg-white/[0.04] p-4 transition hover:opacity-80"
-          >
+          <div className="flex items-center justify-between rounded-2xl border border-white/[0.07] bg-white/[0.04] p-4">
             <p className="text-[10px] font-black uppercase tracking-widest text-white/35">Stato Sistema</p>
             <span className={`h-3 w-3 rounded-full animate-pulse ${
               data.systemStatus === 'red' ? 'bg-red-500'
               : data.systemStatus === 'yellow' ? 'bg-amber-400'
               : 'bg-emerald-500'
             }`} />
-          </Link>
-        </div>
-
-        {/* COLUMN 4 — Alert */}
-        <div className="space-y-3">
-          <p className="px-1 text-[10px] font-black uppercase tracking-widest text-white/25">Alert</p>
-          <MetricCard
-            label="Alert attivi"
-            value={data.activeAlerts}
-            status={data.criticalAlerts > 0 ? 'red' : data.activeAlerts > 0 ? 'yellow' : 'neutral'}
-            href="/admin/alert"
-          />
-          <MetricCard
-            label="Critici"
-            value={data.criticalAlerts}
-            status={data.criticalAlerts > 0 ? 'red' : 'neutral'}
-            href="/admin/alert"
-          />
+          </div>
 
           {/* Quick links */}
           <div className="space-y-2">
             {[
-              { href: '/admin/log',    label: 'Log Admin'   },
-              { href: '/admin/eventi', label: 'Eventi Live' },
+              { href: '/admin/log', label: 'Log Admin' },
             ].map((l) => (
               <Link
                 key={l.href}
@@ -238,10 +181,10 @@ export default function AdminControlRoom({ initialData }: { initialData: DashDat
       {/* ── Quick nav grid ─────────────────────────────────────────────────── */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { href: '/admin/users',         label: 'Utenti',        desc: 'Gestisci tutti i ruoli'      },
-          { href: '/admin/sicurezza',      label: 'Sicurezza',     desc: 'Accessi e anomalie'          },
-          { href: '/admin/richieste',      label: 'Richieste',     desc: 'Approvazione locali'         },
-          { href: '/admin/system-health',  label: 'Stato Sistema', desc: 'DB, memoria, uptime'         },
+          { href: '/admin/users',      label: 'Utenti',     desc: 'Gestisci tutti i ruoli'  },
+          { href: '/admin/ristoranti', label: 'Ristoranti', desc: 'Crea e modifica locali'  },
+          { href: '/admin/richieste',  label: 'Richieste',  desc: 'Approvazione locali'     },
+          { href: '/admin/log',        label: 'Log Admin',  desc: 'Audit trail immutabile'  },
         ].map((item) => (
           <Link
             key={item.href}

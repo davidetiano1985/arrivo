@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
+
+import { apiGet, qs } from '@/lib/api'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -60,6 +61,10 @@ const ACTION_LABELS: Record<string, string> = {
   RESET_PASSWORD:       'Reset password',
   RESET_LOGIN_ATTEMPTS: 'Reset tentativi',
   CREATE_USER:          'Creazione',
+  APPROVA_RICHIESTA:    'Approva richiesta',
+  RIFIUTA_RICHIESTA:    'Rifiuta richiesta',
+  CREATE_LOCALE:        'Crea locale',
+  EDIT_LOCALE:          'Modifica locale',
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -76,7 +81,6 @@ export default function AdminCommandPalette({
   const [loading, setLoading] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const router = useRouter()
 
   // Focus input when opened
   useEffect(() => {
@@ -111,8 +115,9 @@ export default function AdminCommandPalette({
     debounceRef.current = setTimeout(async () => {
       setLoading(true)
       try {
-        const res = await fetch(`/api/admin/search?q=${encodeURIComponent(query)}`)
-        if (res.ok) setResults(await res.json())
+        setResults(await apiGet<Results>(`/admin/search${qs({ q: query })}`))
+      } catch {
+        // errore di rete o sessione scaduta: restano i risultati precedenti
       } finally {
         setLoading(false)
       }
@@ -223,7 +228,7 @@ export default function AdminCommandPalette({
               {results.restaurants.map((r) => (
                 <Link
                   key={r.id}
-                  href="/admin/ristoranti"
+                  href={`/admin/ristoranti/${r.id}`}
                   onClick={onClose}
                   className="flex items-center gap-3 px-5 py-3 transition hover:bg-white/[0.05]"
                 >

@@ -5,13 +5,16 @@ const tipiCookie = [
   {
     tipo: "Cookie tecnici necessari",
     desc: "Essenziali per il funzionamento del sito. Senza di essi alcune funzionalità non sarebbero disponibili.",
-    esempi: ["Session token (autenticazione)", "CSRF protection token", "Preferenze di sessione"],
+    esempi: ["arrivo_session (sessione di accesso)", "arrivo_oauth (stato temporaneo del login con Google)"],
     base: "Interesse legittimo / Necessità tecnica",
   },
   {
     tipo: "Cookie di autenticazione",
     desc: "Utilizzati per mantenere la sessione dell'utente attiva dopo il login.",
-    esempi: ["next-auth.session-token", "next-auth.csrf-token"],
+    esempi: [
+      "arrivo_session — sessione di login, durata 24 ore",
+      "arrivo_oauth — stato temporaneo del login con Google, durata massima 10 minuti",
+    ],
     base: "Esecuzione del contratto",
   },
   {

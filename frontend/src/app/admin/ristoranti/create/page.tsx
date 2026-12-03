@@ -1,31 +1,44 @@
-import { getServerSession } from 'next-auth'
-import { redirect }         from 'next/navigation'
-import Link                 from 'next/link'
+'use client'
 
-import { authOptions } from '@/lib/auth'
-import { prisma }      from '@/lib/prisma'
-import { creaLocale }  from '../actions'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 
-export default async function CreaLocalePage() {
-  const session = await getServerSession(authOptions)
-  if (!session || (session.user as { role?: string })?.role !== 'super_admin') redirect('/login')
+import { localeFormBody } from '@/components/admin/localeForm'
+import { refreshAdminStats } from '@/components/admin/types'
+import type { Gestore } from '@/components/admin/types'
+import { apiGet, apiPost, errorMessage } from '@/lib/api'
 
-  // Fetch gestori locale for owner selector
-  const gestori = await prisma.user.findMany({
-    where:   { role: { in: ['gestore_locale', 'manager'] } },
-    select:  { id: true, email: true, firstName: true, lastName: true, role: true },
-    orderBy: { createdAt: 'desc' },
-    take:    200,
-  })
+export default function CreaLocalePage() {
+  const router = useRouter()
 
-  async function handleCreate(formData: FormData) {
-    'use server'
-    const result = await creaLocale(formData)
-    if (result.error) {
-      // Re-render with error — pass via redirect params
-      redirect(`/admin/ristoranti/create?error=${encodeURIComponent(result.error)}`)
-    } else {
-      redirect(`/admin/ristoranti/${result.id}?created=1`)
+  // Gestori locale per la select del proprietario
+  const [gestori, setGestori] = useState<Gestore[]>([])
+  const [error,   setError]   = useState('')
+  const [saving,  setSaving]  = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    apiGet<{ gestori: Gestore[] }>('/admin/restaurants/owners')
+      .then((res) => { if (alive) setGestori(res.gestori) })
+      .catch((err) => { if (alive) setError(errorMessage(err)) })
+    return () => { alive = false }
+  }, [])
+
+  async function handleCreate(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (saving) return
+    setError('')
+    setSaving(true)
+    try {
+      const res = await apiPost<{ ok: true; id: string }>('/admin/restaurants', localeFormBody(e.currentTarget))
+      refreshAdminStats()
+      router.push(`/admin/ristoranti/${res.id}?created=1`)
+    } catch (err) {
+      setError(errorMessage(err))
+      setSaving(false)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     }
   }
 
@@ -51,7 +64,14 @@ export default async function CreaLocalePage() {
           <h1 className="mt-1 text-3xl font-black">Crea locale</h1>
         </div>
 
-        <form action={handleCreate} className="space-y-5">
+        {/* Error banner */}
+        {error && (
+          <div className="rounded-2xl border border-red-500/30 bg-red-500/[0.06] px-5 py-3 text-sm font-black text-red-400">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleCreate} className="space-y-5">
           <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-5 space-y-4">
             <p className="text-xs font-black uppercase tracking-widest text-white/30">Informazioni base</p>
 
@@ -63,6 +83,7 @@ export default async function CreaLocalePage() {
                 type="text"
                 name="name"
                 required
+                maxLength={200}
                 placeholder="Es. Pizzeria da Mario"
                 className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-bold text-white placeholder:text-white/20 outline-none focus:border-[#ff6b00]/60"
               />
@@ -74,6 +95,7 @@ export default async function CreaLocalePage() {
                 <input
                   type="text"
                   name="tipo"
+                  maxLength={100}
                   placeholder="Es. Ristorante, Bar, Pizzeria…"
                   className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-bold text-white placeholder:text-white/20 outline-none focus:border-[#ff6b00]/60"
                 />
@@ -101,6 +123,7 @@ export default async function CreaLocalePage() {
               <input
                 type="text"
                 name="address"
+                maxLength={255}
                 placeholder="Es. Via Roma 1"
                 className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-bold text-white placeholder:text-white/20 outline-none focus:border-[#ff6b00]/60"
               />
@@ -112,6 +135,7 @@ export default async function CreaLocalePage() {
                 <input
                   type="text"
                   name="city"
+                  maxLength={100}
                   placeholder="Es. Milano"
                   className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-bold text-white placeholder:text-white/20 outline-none focus:border-[#ff6b00]/60"
                 />
@@ -121,6 +145,7 @@ export default async function CreaLocalePage() {
                 <input
                   type="text"
                   name="zip"
+                  maxLength={20}
                   placeholder="Es. 20121"
                   className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-bold text-white placeholder:text-white/20 outline-none focus:border-[#ff6b00]/60"
                 />
@@ -137,6 +162,7 @@ export default async function CreaLocalePage() {
                 <input
                   type="text"
                   name="phone"
+                  maxLength={50}
                   placeholder="Es. +39 02 1234567"
                   className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-bold text-white placeholder:text-white/20 outline-none focus:border-[#ff6b00]/60"
                 />
@@ -146,6 +172,7 @@ export default async function CreaLocalePage() {
                 <input
                   type="email"
                   name="email"
+                  maxLength={191}
                   placeholder="Es. info@locale.it"
                   className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-bold text-white placeholder:text-white/20 outline-none focus:border-[#ff6b00]/60"
                 />
@@ -161,6 +188,7 @@ export default async function CreaLocalePage() {
               <textarea
                 name="description"
                 rows={3}
+                maxLength={5000}
                 placeholder="Descrizione del locale…"
                 className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-bold text-white placeholder:text-white/20 outline-none focus:border-[#ff6b00]/60 resize-none"
               />
@@ -171,7 +199,8 @@ export default async function CreaLocalePage() {
               <textarea
                 name="hours"
                 rows={3}
-                placeholder="Es. Lun-Ven 12:00-15:00, 19:00-23:00&#10;Sab-Dom 12:00-23:00"
+                maxLength={2000}
+                placeholder={'Es. Lun-Ven 12:00-15:00, 19:00-23:00\nSab-Dom 12:00-23:00'}
                 className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-bold text-white placeholder:text-white/20 outline-none focus:border-[#ff6b00]/60 resize-none"
               />
             </div>
@@ -207,9 +236,10 @@ export default async function CreaLocalePage() {
             </Link>
             <button
               type="submit"
-              className="rounded-xl bg-[#ff6b00] px-6 py-2.5 text-sm font-black text-black transition hover:bg-[#e55f00]"
+              disabled={saving}
+              className="rounded-xl bg-[#ff6b00] px-6 py-2.5 text-sm font-black text-black transition hover:bg-[#e55f00] disabled:opacity-50"
             >
-              Crea locale
+              {saving ? 'Creazione…' : 'Crea locale'}
             </button>
           </div>
         </form>

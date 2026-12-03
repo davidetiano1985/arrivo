@@ -73,3 +73,8 @@ arrivo-android/.expo/
 # Claude Code internal files
 .claude/worktrees/
 .claude/settings.local.json
+
+# Hosting PHP (Aruba): config con le password e cartelle generate dal deploy
+api/config.php
+api/mail.log
+site/

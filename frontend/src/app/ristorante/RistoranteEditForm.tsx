@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
 
-import { aggiornaDatiLocale } from './actions'
+import { apiPost, errorMessage } from '@/lib/api'
 
 type RestaurantData = {
   id: string
@@ -54,7 +54,7 @@ function InputField({
 export default function RistoranteEditForm({ restaurant }: { restaurant: RestaurantData }) {
   const [editing, setEditing] = useState(false)
   const [msg, setMsg] = useState<{ ok?: boolean; text: string } | null>(null)
-  const [isPending, startTransition] = useTransition()
+  const [isPending, setIsPending] = useState(false)
 
   // Display state — updated locally after a successful save (no router.refresh needed)
   const [current, setCurrent] = useState<RestaurantData>(restaurant)
@@ -78,30 +78,31 @@ export default function RistoranteEditForm({ restaurant }: { restaurant: Restaur
     setEditing(true)
   }
 
-  function handleSalva() {
+  async function handleSalva() {
+    if (isPending) return
     setMsg(null)
-    startTransition(async () => {
-      try {
-        const res = await aggiornaDatiLocale(current.id, { nome, tipo, citta, indirizzo, telefono, email })
-        if (res.error) {
-          setMsg({ text: res.error })
-        } else {
-          setCurrent({
-            ...current,
-            name: nome.trim(),
-            tipo: tipo.trim() || null,
-            city: citta.trim(),
-            address: indirizzo.trim() || null,
-            phone: telefono.trim() || null,
-            email: email.trim() || null,
-          })
-          setMsg({ ok: true, text: 'Dati aggiornati con successo.' })
-          setEditing(false)
-        }
-      } catch {
-        setMsg({ text: 'Errore imprevisto. Riprova.' })
-      }
-    })
+    setIsPending(true)
+    try {
+      const res = await apiPost<{ ok: true; ristorante: RestaurantData }>(
+        `/gestore/locale/${encodeURIComponent(current.id)}`,
+        { nome, tipo, citta, indirizzo, telefono, email },
+      )
+      setCurrent({
+        ...current,
+        name: res.ristorante.name,
+        tipo: res.ristorante.tipo,
+        city: res.ristorante.city,
+        address: res.ristorante.address,
+        phone: res.ristorante.phone,
+        email: res.ristorante.email,
+      })
+      setMsg({ ok: true, text: 'Dati aggiornati con successo.' })
+      setEditing(false)
+    } catch (err) {
+      setMsg({ text: errorMessage(err) })
+    } finally {
+      setIsPending(false)
+    }
   }
 
   const displayFields: Field[] = [

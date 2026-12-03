@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { creaUtente } from '../actions'
+
+import { apiPost, errorMessage } from '@/lib/api'
 
 // [Fix M1] super_admin excluded — cannot be assigned via the UI form.
 // Use direct DB access or a dedicated super-admin promotion flow.
@@ -11,20 +12,37 @@ const RUOLI = ['cliente', 'staff', 'manager', 'gestore_locale'] as const
 export default function CreateUserForm() {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (submitting) return
     setError(null)
     const form = e.currentTarget
     const fd = new FormData(form)
-    const res = await creaUtente(fd)
-    if (res?.error) {
-      setError(res.error)
-    } else {
-      startTransition(() => router.push('/admin/users?created=1'))
+    const campo = (k: string) => {
+      const v = fd.get(k)
+      return typeof v === 'string' ? v : ''
     }
+    setSubmitting(true)
+    try {
+      await apiPost<{ ok: true; id: string }>('/admin/users/create', {
+        firstName: campo('firstName'),
+        lastName:  campo('lastName'),
+        email:     campo('email'),
+        phone:     campo('phone'),
+        role:      campo('role') || 'cliente',
+      })
+    } catch (err) {
+      setError(errorMessage(err))
+      setSubmitting(false)
+      return
+    }
+    startTransition(() => router.push('/admin/users?created=1'))
   }
+
+  const busy = submitting || isPending
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -120,10 +138,10 @@ export default function CreateUserForm() {
       <div className="flex flex-wrap gap-3 pt-2">
         <button
           type="submit"
-          disabled={isPending}
+          disabled={busy}
           className="flex h-11 flex-1 items-center justify-center rounded-xl bg-[#ff6b00] text-sm font-black text-white transition hover:bg-[#e55f00] disabled:opacity-50 sm:flex-none sm:px-8"
         >
-          {isPending ? 'Creazione…' : 'Crea utente →'}
+          {busy ? 'Creazione…' : 'Crea utente →'}
         </button>
         <button
           type="button"

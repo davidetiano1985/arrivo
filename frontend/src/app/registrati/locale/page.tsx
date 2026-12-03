@@ -1,9 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { useState } from 'react'
 
-import { inviaRichiestaLocale } from './actions'
+import { apiPost, ApiError } from '@/lib/api'
 
 const tipiLocale = [
   'Ristorante',
@@ -17,21 +18,34 @@ const tipiLocale = [
 ]
 
 export default function RegistratiLocalePage() {
+  const router = useRouter()
   const [errore, setErrore] = useState('')
-  const [isPending, startTransition] = useTransition()
+  const [isPending, setIsPending] = useState(false)
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (isPending) return
     setErrore('')
     const formData = new FormData(e.currentTarget)
-    startTransition(async () => {
-      try {
-        const result = await inviaRichiestaLocale(formData)
-        if (result?.error) setErrore(result.error)
-      } catch {
-        setErrore('Errore imprevisto. Riprova o scrivici direttamente via email.')
-      }
-    })
+    const campo = (nome: string) => String(formData.get(nome) ?? '').trim()
+    setIsPending(true)
+    try {
+      await apiPost<{ ok: true }>('/locale-requests', {
+        nome: campo('nome-attivita'),
+        tipo: campo('tipo-attivita'),
+        citta: campo('citta'),
+        email: campo('email-referente').toLowerCase(),
+        telefono: campo('telefono'),
+      })
+      router.push('/registrazione-locale-inviata')
+    } catch (err) {
+      setErrore(
+        err instanceof ApiError && err.status > 0 && err.status < 500
+          ? err.message
+          : 'Errore imprevisto. Riprova o scrivici direttamente via email.',
+      )
+      setIsPending(false)
+    }
   }
 
   return (

@@ -1,14 +1,28 @@
+'use client'
+
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState } from 'react'
 
 import GoogleSignInButton from '@/components/GoogleSignInButton'
+import { getProviders } from '@/lib/auth-client'
 import RegistrazioneForm from './RegistrazioneForm'
 
-export default function RegistratiPage({
-  searchParams,
-}: {
-  searchParams: { errore?: string }
-}) {
-  const googleEnabled = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
+function AvvisoLinkScaduto() {
+  const searchParams = useSearchParams()
+  if (searchParams.get('errore') !== 'link-scaduto') return null
+  return (
+    <div className="mt-4 rounded-xl bg-red-50 px-3 py-3 text-sm font-bold text-red-600">
+      Il link di verifica è scaduto o già utilizzato. Registrati di nuovo per ricevere un nuovo link.
+    </div>
+  )
+}
+
+export default function RegistratiPage() {
+  const [googleEnabled, setGoogleEnabled] = useState(false)
+  useEffect(() => {
+    getProviders().then((p) => setGoogleEnabled(p.google))
+  }, [])
   return (
     <main className="flex min-h-screen items-center justify-center bg-black px-4 py-12">
       <div className="w-full max-w-sm">
@@ -27,11 +41,9 @@ export default function RegistratiPage({
             Registrati come cliente per ordinare e prenotare dai migliori locali.
           </p>
 
-          {searchParams.errore === 'link-scaduto' && (
-            <div className="mt-4 rounded-xl bg-red-50 px-3 py-3 text-sm font-bold text-red-600">
-              Il link di verifica è scaduto o già utilizzato. Registrati di nuovo per ricevere un nuovo link.
-            </div>
-          )}
+          <Suspense fallback={null}>
+            <AvvisoLinkScaduto />
+          </Suspense>
 
           <RegistrazioneForm />
 

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { reimpostaPassword } from './actions'
+import { reimpostaPassword } from './actions-client'
 
 export default function ReimpostaPasswordForm() {
   const params  = useSearchParams()

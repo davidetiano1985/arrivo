@@ -1,7 +1,8 @@
 import { ImageResponse } from 'next/og'
 
+// Export statico: l'immagine viene generata una sola volta in build (out/opengraph-image)
 export const runtime = 'nodejs'
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-static'
 export const alt = 'Arrivo — Prenota, ordina e arriva senza attese'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'

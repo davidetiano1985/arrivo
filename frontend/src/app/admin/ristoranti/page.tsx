@@ -1,71 +1,72 @@
-import { getServerSession } from 'next-auth'
-import { redirect }         from 'next/navigation'
-import Link                 from 'next/link'
+'use client'
 
-import { authOptions } from '@/lib/auth'
-import { prisma }      from '@/lib/prisma'
+import Link from 'next/link'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 
-function fmt(d: Date) {
-  return d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
+import Caricamento from '@/components/Caricamento'
+import type { RestaurantListItem } from '@/components/admin/types'
+import { apiGet, errorMessage, qs } from '@/lib/api'
+
+type ListResponse = {
+  restaurants: RestaurantListItem[]
+  total:       number
+  perPage:     number
+  nextCursor:  string | null
 }
 
-export default async function RistorantiPage({
-  searchParams,
-}: {
-  searchParams: { cursor?: string; status?: string; search?: string }
-}) {
-  const session = await getServerSession(authOptions)
-  if (!session || (session.user as { role?: string })?.role !== 'super_admin') redirect('/login')
+function fmt(iso: string) {
+  return new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
 
-  const cursorId = searchParams.cursor ?? null
-  const perPage  = 25
-  const status   = searchParams.status ?? ''
-  const search   = searchParams.search?.trim() ?? ''
+const statusBadge = (s: string) => ({
+  approved: 'bg-emerald-500/20 text-emerald-400',
+  rejected: 'bg-red-500/20 text-red-400',
+  pending:  'bg-amber-400/20 text-amber-400',
+}[s] ?? 'bg-white/10 text-white/40')
 
-  const where = {
-    ...(status ? { status: status as 'pending' | 'approved' | 'rejected' } : {}),
-    ...(search ? {
-      OR: [
-        { name:  { contains: search, mode: 'insensitive' as const } },
-        { email: { contains: search, mode: 'insensitive' as const } },
-        { city:  { contains: search, mode: 'insensitive' as const } },
-      ],
-    } : {}),
-  }
+const statusLabel = { approved: 'Approvato', rejected: 'Rifiutato', pending: 'In attesa' }
 
-  const [total, rawRestaurants] = await Promise.all([
-    prisma.restaurant.count({ where }),
-    prisma.restaurant.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take:    perPage + 1,
-      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
-      select: {
-        id: true, name: true, slug: true, city: true, tipo: true,
-        email: true, phone: true, status: true, createdAt: true,
-        owner: { select: { id: true, email: true, firstName: true, lastName: true } },
-      },
-    }),
-  ])
+function RistorantiContent() {
+  const router       = useRouter()
+  const searchParams = useSearchParams()
+  const spString     = searchParams?.toString() ?? ''
 
-  const hasNextPage  = rawRestaurants.length > perPage
-  const restaurants  = hasNextPage ? rawRestaurants.slice(0, perPage) : rawRestaurants
-  const nextCursor   = hasNextPage ? restaurants[restaurants.length - 1].id : null
+  const cursorId = searchParams?.get('cursor') ?? null
+  const status   = searchParams?.get('status') ?? ''
+  const search   = searchParams?.get('search')?.trim() ?? ''
+
+  const [data,  setData]  = useState<ListResponse | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    setError('')
+    apiGet<ListResponse>(`/admin/restaurants${qs({ status, search, cursor: cursorId })}`)
+      .then((res) => { if (alive) setData(res) })
+      .catch((err) => { if (alive) setError(errorMessage(err)) })
+    return () => { alive = false }
+  }, [status, search, cursorId])
+
+  const restaurants = data?.restaurants ?? []
+  const total       = data?.total ?? 0
+  const perPage     = data?.perPage ?? 25
+  const hasNextPage = !!data?.nextCursor
+  const nextCursor  = data?.nextCursor ?? null
 
   function cursorLink(c: string | null) {
-    const sp = new URLSearchParams(searchParams as Record<string, string>)
+    const sp = new URLSearchParams(spString)
     sp.delete('cursor')
     if (c) sp.set('cursor', c)
     return `/admin/ristoranti?${sp.toString()}`
   }
 
-  const statusBadge = (s: string) => ({
-    approved: 'bg-emerald-500/20 text-emerald-400',
-    rejected: 'bg-red-500/20 text-red-400',
-    pending:  'bg-amber-400/20 text-amber-400',
-  }[s] ?? 'bg-white/10 text-white/40')
-
-  const statusLabel = { approved: 'Approvato', rejected: 'Rifiutato', pending: 'In attesa' }
+  function handleSearch(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const value = String(new FormData(e.currentTarget).get('search') ?? '').trim()
+    router.push(`/admin/ristoranti${qs({ status, search: value })}`)
+  }
 
   return (
     <main className="min-h-screen w-full overflow-x-hidden px-4 py-6 sm:px-6 sm:py-8">
@@ -76,7 +77,7 @@ export default async function RistorantiPage({
           <div>
             <p className="text-xs font-black uppercase tracking-widest text-[#ff6b00]">Super Admin</p>
             <h1 className="mt-1 text-3xl font-black">Locali</h1>
-            <p className="mt-1 text-sm font-bold text-white/40">{total} totali</p>
+            <p className="mt-1 text-sm font-bold text-white/40">{data ? `${total} totali` : '…'}</p>
           </div>
           <div className="flex items-center gap-2">
             <Link
@@ -95,13 +96,13 @@ export default async function RistorantiPage({
         </div>
 
         {/* Search */}
-        <form method="GET" action="/admin/ristoranti" className="flex items-center gap-2">
-          {status && <input type="hidden" name="status" value={status} />}
+        <form onSubmit={handleSearch} className="flex items-center gap-2">
           <div className="relative flex-1 max-w-sm">
             <svg className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/30" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
             </svg>
             <input
+              key={search}
               type="text"
               name="search"
               defaultValue={search}
@@ -109,15 +110,15 @@ export default async function RistorantiPage({
               className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2 pl-8 pr-9 text-xs font-bold text-white placeholder:text-white/25 outline-none focus:border-[#ff6b00]/50"
             />
             {search && (
-              <a
-                href={`/admin/ristoranti?${status ? `status=${status}` : ''}`}
+              <Link
+                href={`/admin/ristoranti${qs({ status })}`}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/30 hover:text-white"
                 aria-label="Cancella ricerca"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                   <path d="M18 6 6 18M6 6l12 12"/>
                 </svg>
-              </a>
+              </Link>
             )}
           </div>
           <button
@@ -136,9 +137,9 @@ export default async function RistorantiPage({
             { key: 'approved',  label: 'Approvati'   },
             { key: 'rejected',  label: 'Rifiutati'   },
           ].map((f) => {
-            const sp = new URLSearchParams(searchParams as Record<string, string>)
+            const sp = new URLSearchParams(spString)
             if (f.key) sp.set('status', f.key); else sp.delete('status')
-            sp.delete('page')
+            sp.delete('cursor')
             return (
               <Link
                 key={f.key}
@@ -155,7 +156,16 @@ export default async function RistorantiPage({
           })}
         </div>
 
+        {error && (
+          <div className="rounded-2xl border border-red-500/30 bg-red-500/[0.06] px-5 py-3 text-sm font-black text-red-400">
+            {error}
+          </div>
+        )}
+
         {/* Table */}
+        {!data ? (
+          !error && <Caricamento variant="dark" pieno={false} />
+        ) : (
         <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.03]">
           {/* Mobile cards */}
           <div className="grid gap-3 p-4 lg:hidden">
@@ -249,9 +259,10 @@ export default async function RistorantiPage({
             </table>
           </div>
         </div>
+        )}
 
         {/* Cursor Pagination */}
-        {(cursorId || hasNextPage) && (
+        {data && (cursorId || hasNextPage) && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs font-bold text-white/30">{total} locali totali</p>
             <div className="flex gap-1.5">
@@ -266,5 +277,13 @@ export default async function RistorantiPage({
         )}
       </div>
     </main>
+  )
+}
+
+export default function RistorantiPage() {
+  return (
+    <Suspense fallback={<Caricamento variant="dark" />}>
+      <RistorantiContent />
+    </Suspense>
   )
 }

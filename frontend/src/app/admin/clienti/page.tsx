@@ -1,75 +1,87 @@
-import { getServerSession } from 'next-auth'
-import { redirect }         from 'next/navigation'
-import Link                 from 'next/link'
+'use client'
 
-import { authOptions } from '@/lib/auth'
-import { prisma }      from '@/lib/prisma'
+import Link from 'next/link'
+import { Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 
-function fmt(d: Date) {
-  return d.toLocaleString('it-IT', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  })
+import Caricamento from '@/components/Caricamento'
+import { qs } from '@/lib/api'
+import { useRequireAuth } from '@/lib/useRequireAuth'
+import { ErroreAdmin, fmtData as fmt, useApiData } from '../users/shared'
+
+type Cliente = {
+  id: string
+  numericId: number
+  firstName: string | null
+  lastName: string | null
+  email: string
+  phone: string | null
+  suspended: boolean
+  createdAt: string
+  hasPassword: boolean
+  loginAttempts: number
+  isGoogle: boolean
 }
 
-export default async function ClientiPage({
-  searchParams,
-}: {
-  searchParams: { cursor?: string; status?: string; search?: string }
-}) {
-  const session = await getServerSession(authOptions)
-  if (!session || (session.user as { role?: string })?.role !== 'super_admin') redirect('/login')
+type RispostaClienti = {
+  clienti: Cliente[]
+  total: number
+  active: number
+  suspended: number
+  perPage: number
+  hasNextPage: boolean
+  nextCursor: number | null
+}
 
-  const cursorNumericId = searchParams.cursor ? parseInt(searchParams.cursor, 10) : null
-  const perPage  = 25
-  const status   = searchParams.status ?? ''
-  const search   = searchParams.search?.trim() ?? ''
+function CaricamentoClienti() {
+  return (
+    <main className="min-h-screen w-full overflow-x-hidden px-4 py-6 sm:px-6 sm:py-8">
+      <Caricamento variant="dark" />
+    </main>
+  )
+}
 
-  const numericId = search.startsWith('#')
-    ? parseInt(search.slice(1), 10)
-    : /^\d+$/.test(search) ? parseInt(search, 10) : null
+export default function ClientiPage() {
+  return (
+    <Suspense fallback={<CaricamentoClienti />}>
+      <ClientiContent />
+    </Suspense>
+  )
+}
 
-  const where = {
-    role: 'cliente' as const,
-    ...(status === 'attivo'  ? { suspended: false } : {}),
-    ...(status === 'sospeso' ? { suspended: true  } : {}),
-    ...(search ? {
-      OR: [
-        ...(numericId !== null && !isNaN(numericId) ? [{ numericId }] : []),
-        { firstName: { contains: search, mode: 'insensitive' as const } },
-        { lastName:  { contains: search, mode: 'insensitive' as const } },
-        { email:     { contains: search, mode: 'insensitive' as const } },
-      ],
-    } : {}),
+function ClientiContent() {
+  const { ready } = useRequireAuth({ roles: ['super_admin'] })
+  const router = useRouter()
+  const searchParams = useSearchParams()
+
+  const cursorParsed = parseInt(searchParams.get('cursor') ?? '', 10)
+  const cursorNumericId = cursorParsed > 0 ? cursorParsed : null
+  const status = searchParams.get('status') ?? ''
+  const search = searchParams.get('search')?.trim() ?? ''
+
+  const path = ready ? '/admin/clienti' + qs({ search, status, cursor: cursorNumericId }) : null
+  const { data, error, reload } = useApiData<RispostaClienti>(path)
+
+  if (!ready) return <CaricamentoClienti />
+  if (!data) {
+    if (error) return <ErroreAdmin messaggio={error} onRiprova={() => void reload()} />
+    return <CaricamentoClienti />
   }
 
-  const [total, active, suspended, rawClienti] = await Promise.all([
-    prisma.user.count({ where }),
-    prisma.user.count({ where: { role: 'cliente', suspended: false } }),
-    prisma.user.count({ where: { role: 'cliente', suspended: true  } }),
-    prisma.user.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { numericId: 'desc' }],
-      take:    perPage + 1,
-      ...(cursorNumericId ? { cursor: { numericId: cursorNumericId }, skip: 1 } : {}),
-      select: {
-        id: true, numericId: true, firstName: true, lastName: true,
-        email: true, phone: true, suspended: true, createdAt: true,
-        password: true, loginAttempts: true,
-        accounts: { select: { provider: true } },
-      },
-    }),
-  ])
-
-  const hasNextPage = rawClienti.length > perPage
-  const clienti     = hasNextPage ? rawClienti.slice(0, perPage) : rawClienti
-  const nextCursor  = hasNextPage ? clienti[clienti.length - 1].numericId : null
+  const { clienti, total, active, suspended, perPage, hasNextPage, nextCursor } = data
 
   function cursorLink(c: number | null) {
-    const sp = new URLSearchParams(searchParams as Record<string, string>)
+    const sp = new URLSearchParams(searchParams.toString())
     sp.delete('cursor')
     if (c) sp.set('cursor', String(c))
     return `/admin/clienti?${sp.toString()}`
+  }
+
+  function onSearch(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    const q = fd.get('search')
+    router.push(`/admin/clienti${qs({ status, search: typeof q === 'string' ? q.trim() : '' })}`)
   }
 
   return (
@@ -102,13 +114,14 @@ export default async function ClientiPage({
         </div>
 
         {/* Search */}
-        <form method="GET" action="/admin/clienti" className="flex items-center gap-2">
+        <form method="GET" action="/admin/clienti" onSubmit={onSearch} className="flex items-center gap-2">
           {status && <input type="hidden" name="status" value={status} />}
           <div className="relative flex-1 max-w-sm">
             <svg className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/30" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
             </svg>
             <input
+              key={search}
               type="text"
               name="search"
               defaultValue={search}
@@ -116,15 +129,15 @@ export default async function ClientiPage({
               className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2 pl-8 pr-9 text-xs font-bold text-white placeholder:text-white/25 outline-none focus:border-[#ff6b00]/50"
             />
             {search && (
-              <a
-                href={`/admin/clienti?${status ? `status=${status}` : ''}`}
+              <Link
+                href={`/admin/clienti?${status ? `status=${encodeURIComponent(status)}` : ''}`}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/30 hover:text-white"
                 aria-label="Cancella ricerca"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
                   <path d="M18 6 6 18M6 6l12 12"/>
                 </svg>
-              </a>
+              </Link>
             )}
           </div>
           <button
@@ -142,9 +155,10 @@ export default async function ClientiPage({
             { key: 'attivo',  label: 'Attivi'  },
             { key: 'sospeso', label: 'Sospesi' },
           ].map((f) => {
-            const sp = new URLSearchParams(searchParams as Record<string, string>)
+            const sp = new URLSearchParams(searchParams.toString())
             if (f.key) sp.set('status', f.key); else sp.delete('status')
             sp.delete('page')
+            sp.delete('cursor')
             return (
               <Link key={f.key} href={`/admin/clienti?${sp.toString()}`}
                 className={`rounded-full px-3 py-1.5 text-xs font-black transition ${
@@ -156,6 +170,19 @@ export default async function ClientiPage({
             )
           })}
         </div>
+
+        {error && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3" role="alert">
+            <p className="text-xs font-bold text-red-400">{error}</p>
+            <button
+              type="button"
+              className="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-black text-white/60 transition hover:border-white/30 hover:text-white"
+              onClick={() => void reload()}
+            >
+              Riprova
+            </button>
+          </div>
+        )}
 
         {/* Table / cards */}
         <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.03]">
@@ -175,8 +202,8 @@ export default async function ClientiPage({
                   </tr>
                 )}
                 {clienti.map((u) => {
-                  const isGoogle = u.accounts.some((a) => a.provider === 'google')
-                  const method   = isGoogle && !u.password ? 'Google' : isGoogle ? 'Google+Email' : 'Email'
+                  const isGoogle = u.isGoogle
+                  const method   = isGoogle && !u.hasPassword ? 'Google' : isGoogle ? 'Google+Email' : 'Email'
                   return (
                     <tr key={u.id} className="border-t border-white/[0.05] hover:bg-white/[0.02]">
                       <td className="px-4 py-3 font-mono text-xs text-white/30">#{String(u.numericId).padStart(6,'0')}</td>

@@ -1,0 +1,5 @@
+# Copiato in /_next/.htaccess dal deploy: i file in _next/static hanno l'hash nel nome,
+# quindi possono restare in cache per sempre.
+<IfModule mod_headers.c>
+  Header set Cache-Control "public, max-age=31536000, immutable"
+</IfModule>

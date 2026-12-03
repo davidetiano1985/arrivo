@@ -1,0 +1,105 @@
+name: 🧪 CI — API PHP + build statico
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ─── Test di integrazione dell'API PHP con MySQL reale ─────────────────────
+  api:
+    name: 🐘 API PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.2']
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: arrivo_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_mysql, mbstring, curl, json
+          coverage: none
+
+      - name: Lint sintassi PHP
+        run: |
+          find api -name '*.php' -print0 | xargs -0 -n1 php -l | grep -v '^No syntax errors' || true
+          ! find api -name '*.php' -print0 | xargs -0 -n1 php -l 2>&1 | grep -q 'Parse error\|Fatal error'
+
+      - name: Config di test
+        run: |
+          cat > api/config.php <<'PHP'
+          <?php
+          return [
+            'db' => ['host' => '127.0.0.1', 'port' => 3306, 'name' => 'arrivo_test', 'user' => 'root', 'pass' => 'root'],
+            'app_url' => 'http://127.0.0.1:8080',
+            'admin_email' => 'admin@test.local',
+            'mail_from' => 'noreply@arrivoapp.it',
+            'mail_from_name' => 'Arrivo',
+            'mail_mode' => 'log',
+            'google' => ['client_id' => '', 'client_secret' => ''],
+            'debug' => true,
+          ];
+          PHP
+
+      - name: Avvia server PHP
+        run: |
+          php -S 127.0.0.1:8080 -t . api/tests/router.php > /tmp/php-server.log 2>&1 &
+          for i in $(seq 1 30); do curl -s http://127.0.0.1:8080/api/health && break; sleep 1; done
+          echo
+
+      - name: Test di integrazione
+        run: bash api/tests/run.sh
+
+      - name: Log server PHP (in caso di errore)
+        if: failure()
+        run: |
+          cat /tmp/php-server.log || true
+          tail -n 50 api/mail.log 2>/dev/null || true
+
+  # ─── Build statico del frontend ────────────────────────────────────────────
+  frontend:
+    name: 🌐 Build statico Next.js
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - name: Verifica output
+        run: |
+          test -f out/index.html
+          test -f out/404.html
+          test -f out/admin/users/_/index.html
+          test -f out/ristoranti/_/index.html
+          echo "file generati: $(find out -type f | wc -l)"

@@ -1,7 +1,9 @@
-import { getServerSession } from 'next-auth'
-import { redirect } from 'next/navigation'
+'use client'
 
-import { authOptions } from '@/lib/auth'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState } from 'react'
+
+import { getProviders, useSession } from '@/lib/auth-client'
 import LoginForm from './LoginForm'
 
 const ROLE_REDIRECT: Record<string, string> = {
@@ -9,29 +11,33 @@ const ROLE_REDIRECT: Record<string, string> = {
   gestore_locale: '/ristorante',
 }
 
-// Server component — reads NextAuth ?error= param before rendering
-// Redirects already-authenticated users away from /login
-export default async function LoginPage({
-  searchParams,
-}: {
-  searchParams: { error?: string; callbackUrl?: string }
-}) {
-  // Only bypass when there's no OAuth error to display
-  if (!searchParams.error) {
-    const session = await getServerSession(authOptions)
-    if (session?.user) {
-      const role = (session.user as { role?: string })?.role ?? ''
-      redirect(ROLE_REDIRECT[role] ?? searchParams.callbackUrl ?? '/')
-    }
-  }
+function LoginConParametri() {
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const { data: session, status } = useSession()
+  const [googleEnabled, setGoogleEnabled] = useState(false)
 
-  const googleEnabled = !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
+  const error = searchParams.get('error') ?? undefined
+  const callbackUrl = searchParams.get('callbackUrl') ?? undefined
 
+  useEffect(() => {
+    getProviders().then((p) => setGoogleEnabled(p.google))
+  }, [])
+
+  // Chi è già loggato non vede il login (salvo quando c'è un errore da mostrare)
+  useEffect(() => {
+    if (error || status !== 'authenticated' || !session) return
+    const safeCallback = callbackUrl && callbackUrl.startsWith('/') && !callbackUrl.startsWith('//') ? callbackUrl : undefined
+    router.replace(ROLE_REDIRECT[session.user.role] ?? safeCallback ?? '/')
+  }, [error, status, session, callbackUrl, router])
+
+  return <LoginForm callbackUrl={callbackUrl} errorParam={error} googleEnabled={googleEnabled} />
+}
+
+export default function LoginPage() {
   return (
-    <LoginForm
-      callbackUrl={searchParams.callbackUrl}
-      errorParam={searchParams.error}
-      googleEnabled={googleEnabled}
-    />
+    <Suspense fallback={null}>
+      <LoginConParametri />
+    </Suspense>
   )
 }

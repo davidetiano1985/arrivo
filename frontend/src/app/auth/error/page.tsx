@@ -1,19 +1,27 @@
+'use client'
+
 /**
  * /auth/error
  *
- * NextAuth error landing page (pages.error in authOptions).
- * Receives ?error=<code> from NextAuth on OAuth failures.
- *
- * Shows user-friendly Italian messages — no stack traces, no technical details.
- * "Riprova con Google" starts a fresh OAuth flow (new state cookie).
+ * Pagina di errore del login con Google: il backend PHP reindirizza qui con ?error=<codice>.
+ * Mostra messaggi in italiano, mai dettagli tecnici.
+ * "Riprova con Google" avvia un nuovo flusso OAuth (nuovo cookie di stato).
  */
+
+import { useSearchParams } from 'next/navigation'
+import { Suspense } from 'react'
 
 import AuthErrorClient from './AuthErrorClient'
 
-export default function AuthErrorPage({
-  searchParams,
-}: {
-  searchParams: { error?: string }
-}) {
-  return <AuthErrorClient error={searchParams.error} />
+function AuthErrorConParametri() {
+  const searchParams = useSearchParams()
+  return <AuthErrorClient error={searchParams.get('error') ?? undefined} />
+}
+
+export default function AuthErrorPage() {
+  return (
+    <Suspense fallback={null}>
+      <AuthErrorConParametri />
+    </Suspense>
+  )
 }

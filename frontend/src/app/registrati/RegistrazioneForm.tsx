@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useState, useTransition } from 'react'
 
-import { registraCliente } from './actions'
+import { registraCliente } from './actions-client'
 
 function EyeIcon() {
   return (

@@ -1,16 +1,21 @@
 # Arrivo — CI/CD
 
-## Deploy web
+## Deploy web (hosting Aruba)
 
-Push su `main` (frontend/ o scripts/deploy.sh) → `deploy-web.yml`: TypeScript + lint, poi SSH sulla VPS ed esecuzione di `scripts/deploy.sh` (pull, install, prisma generate/migrate, validazione env, build, `pm2 restart`), infine health check.
+Push su `main` (frontend/, api/, deploy/) → `deploy-web.yml`: build statica Next.js, prepara `site/`
+(sito statico + API PHP + `.htaccess`), genera `api/config.php` dai secrets, upload FTP, controllo finale.
 
-Secrets richiesti: `VPS_SSH_KEY`, `VPS_HOST`, `VPS_USER`.
+Secrets richiesti: `FTP_PASSWORD`, `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `ADMIN_EMAIL`.
+Facoltativi: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+Variabili facoltative: `FTP_USER` (default `1297966@aruba.it`), `FTP_HOST` (default `ftp.arrivoapp.it`),
+`FTP_DIR` (default `/www.arrivoapp.it`), `DB_PORT`, `MAIL_FROM`.
 
 ## Workflow GitHub attivi
 
 | Workflow | Trigger | Cosa fa |
 |----------|---------|---------|
-| `deploy-web.yml` | Push su main (frontend/) | Quality check + deploy VPS + health check |
+| `deploy-web.yml` | Push su main (frontend/, api/, deploy/) | Build statica + upload FTP Aruba + controllo |
+| `ci.yml` | Push su altri branch, PR verso main | Test API PHP 7.4/8.2 con MySQL 8 + build statica |
 | `pr-checks.yml` | Ogni Pull Request | TypeScript + lint frontend, TypeScript Android, security scan |
 | `build-android.yml` | Push su main (arrivo-build/) | Build APK debug → artifact |
 | `release-android.yml` | Manuale | Build APK release firmato → GitHub Release |

@@ -87,12 +87,13 @@ export default function Home() {
           </p>
 
           {/* Search bar */}
-          <form action="/trova-ristoranti" method="GET" className="mt-8 overflow-hidden rounded-2xl bg-white shadow-[0_20px_60px_rgba(255,107,0,0.15)]">
+          <form action="/trova-ristoranti/" method="GET" className="mt-8 overflow-hidden rounded-2xl bg-white shadow-[0_20px_60px_rgba(255,107,0,0.15)]">
             <div className="flex flex-col sm:flex-row">
               <div className="flex-1 border-b border-black/10 px-5 py-4 sm:border-b-0 sm:border-r">
                 <p className="text-[10px] font-black uppercase text-black/40">Ristorante o cucina</p>
                 <input
                   className="mt-1 w-full bg-transparent text-sm font-black text-black outline-none placeholder:text-black/30"
+                  name="q"
                   placeholder="Es. Sushi, Pizza, Steakhouse…"
                   type="text"
                 />
@@ -101,7 +102,7 @@ export default function Home() {
                 <p className="text-[10px] font-black uppercase text-black/40">Città</p>
                 <input
                   className="mt-1 w-full bg-transparent text-sm font-black text-black outline-none placeholder:text-black/30"
-                  name="city"
+                  name="citta"
                   placeholder="Milano, Roma…"
                   type="text"
                 />
