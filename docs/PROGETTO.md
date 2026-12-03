@@ -156,7 +156,7 @@ curl -s https://arrivoapp.it/api/auth/providers
 - Distinguere sempre demo UI e logica reale. Niente dati finti spacciati per veri.
 - Mai avviare localhost o `next dev`/`next start`, mai porte 3000/3001.
 - Mai stampare segreti. Mai committare `.env*`, `api/config.php`, credenziali, PDF o worktree.
-- Mai `git add .` alla cieca. Mai force push.
+- Mai `git add .` alla cieca. Mai merge di branch Claude, mai force push.
 - "Non tirare a indovinare": prima la diagnosi, poi il fix.
 - App Android: non toccarla senza richiesta esplicita.
 - Export statico: niente Server Actions, API routes di Next, middleware, `cookies()`/`headers()`, `generateMetadata` dinamico.
