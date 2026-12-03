@@ -1,2 +1,0 @@
-"""Table model placeholders."""
-

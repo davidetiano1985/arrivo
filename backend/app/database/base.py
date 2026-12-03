@@ -1,2 +1,0 @@
-"""SQLAlchemy declarative base placeholder."""
-

@@ -1,2 +1,0 @@
-"""Menu model placeholders."""
-

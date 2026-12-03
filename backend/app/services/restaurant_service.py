@@ -1,2 +1,0 @@
-"""Restaurant service placeholders."""
-
