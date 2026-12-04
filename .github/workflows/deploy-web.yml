@@ -125,10 +125,10 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lftp > /dev/null
           PROBE="set ftp:ssl-allow yes; set ssl:verify-certificate no; set net:max-retries 1; set net:timeout 20;"
-          # Server FTP: la variabile FTP_HOST se c'è, altrimenti il nome FTP del dominio e gli IP
-          # dell'hosting (il nome ftp.arrivoapp.it può non risolversi subito dopo l'attivazione).
+          # Server FTP: la variabile FTP_HOST se c'è, altrimenti il nome FTP del dominio e i server FTP Linux di Aruba
+          # (ftp.arrivoapp.it può mancare nei DNS; ftplnxNN.aruba.it è il nome del certificato TLS).
           HOST=""
-          for h in $FTP_HOST ftp.arrivoapp.it 89.46.109.15; do
+          for h in $FTP_HOST ftp.arrivoapp.it ftplnx02.aruba.it ftplnx01.aruba.it; do
             echo "Provo $h ..."
             if LIST=$(lftp -e "$PROBE open --env-password -u '$FTP_USER' '$h'; cls -1 /; bye" 2>&1) \
                && ! echo "$LIST" | grep -qiE 'not connected|login failed|not known|cls: |fatal error'; then
