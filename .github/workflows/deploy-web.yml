@@ -13,7 +13,7 @@ name: 🌐 Deploy Web — arrivoapp.it (hosting Aruba)
 #   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET   (login con Google)
 # Variabili facoltative (Settings → Variables):
 #   FTP_USER (default 1297966@aruba.it), FTP_HOST (default: prova ftp.arrivoapp.it e gli IP dell'hosting),
-#   FTP_DIR (default: cartella www.arrivoapp.it se esiste, altrimenti la radice FTP),
+#   FTP_DIR (default /www.arrivoapp.it),
 #   APP_URL (default https://www.arrivoapp.it), MAIL_FROM (default noreply@arrivoapp.it)
 
 on:
@@ -142,21 +142,29 @@ jobs:
             exit 1
           fi
           echo "Server FTP: $HOST"
-          # Cartella del sito: su alcuni hosting Aruba è /www.<dominio>, su altri la radice FTP
-          if [ -z "$FTP_DIR" ]; then
-            if echo "$LIST" | grep -qx 'www.arrivoapp.it/\?'; then FTP_DIR=/www.arrivoapp.it; else FTP_DIR=/; fi
-          fi
+          # Cartella del sito: sull'hosting Linux Aruba è /www.<dominio> (nella radice FTP non si può scrivere)
+          FTP_DIR="${FTP_DIR:-/www.arrivoapp.it}"
+          FTP_DIR="${FTP_DIR%/}"
           echo "Cartella FTP: $FTP_DIR"
-          echo "Contenuto attuale:"; echo "$LIST" | head -20
+          # Login sempre cifrato. Il canale dati dei file pubblici va in chiaro: con TLS sui dati
+          # il server FTP di Aruba tronca i file più grandi di 16 KB. config.php (che contiene la
+          # password del DB) viaggia invece cifrato in un passaggio a parte.
+          mv site/api/config.php config.php.upload
           lftp -e "
             set ftp:ssl-allow yes;
+            set ftp:ssl-protect-data no;
+            set ftp:ssl-protect-list no;
             set ssl:verify-certificate no;
             set net:max-retries 3;
             set net:timeout 30;
             open --env-password -u '$FTP_USER' '$HOST';
-            mirror -R --parallel=4 --no-perms --verbose=1 site/ '${FTP_DIR%/}/';
+            mirror -R --parallel=3 --no-perms --verbose=1 site/ '$FTP_DIR/';
+            mirror -R --parallel=3 --no-perms site/ '$FTP_DIR/';
+            set ftp:ssl-protect-data yes;
+            put config.php.upload -o '$FTP_DIR/api/config.php';
             bye
           "
+          rm -f config.php.upload
 
       - name: Verifica sito
         run: |
