@@ -27,12 +27,22 @@ function db(): PDO
         ]);
     } catch (PDOException $e) {
         error_log('[arrivo-api] connessione DB fallita: ' . $e->getMessage());
+        $GLOBALS['__db_error'] = 'connect:' . db_error_code($e);
         throw new HttpError('Database non raggiungibile. Riprova tra poco.', 503);
     }
     $pdo->exec("SET time_zone = '+00:00'");
     $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
     db_migrate($pdo);
     return $pdo;
+}
+
+/** Codice MySQL di un errore PDO (es. 1045 = accesso negato), senza il messaggio. */
+function db_error_code(Throwable $e): string
+{
+    if ($e instanceof PDOException && is_array($e->errorInfo) && isset($e->errorInfo[1])) {
+        return (string) $e->errorInfo[1];
+    }
+    return (string) $e->getCode();
 }
 
 /** Esegue una query preparata e restituisce lo statement. */

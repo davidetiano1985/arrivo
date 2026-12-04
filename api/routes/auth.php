@@ -11,12 +11,15 @@ const OAUTH_COOKIE = 'arrivo_oauth';
 
 route_get('/health', function (): array {
     $db = true;
+    $out = [];
     try {
         db_val('SELECT 1');
     } catch (Throwable $e) {
         $db = false;
+        // Solo il codice (es. connect:1045 = password errata, connect:2002 = host irraggiungibile)
+        $out['dbError'] = $GLOBALS['__db_error'] ?? ('query:' . db_error_code($e));
     }
-    return ['ok' => $db, 'db' => $db, 'time' => iso(now_db())];
+    return ['ok' => $db, 'db' => $db, 'time' => iso(now_db())] + $out;
 });
 
 // ─── Sessione ───────────────────────────────────────────────────────────────
