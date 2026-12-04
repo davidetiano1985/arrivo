@@ -128,7 +128,7 @@ jobs:
           # Server FTP: la variabile FTP_HOST se c'è, altrimenti il nome FTP del dominio e gli IP
           # dell'hosting (il nome ftp.arrivoapp.it può non risolversi subito dopo l'attivazione).
           HOST=""
-          for h in $FTP_HOST ftp.arrivoapp.it 89.46.109.15 95.110.220.5; do
+          for h in $FTP_HOST ftp.arrivoapp.it 89.46.109.15; do
             echo "Provo $h ..."
             if LIST=$(lftp -e "$PROBE open --env-password -u '$FTP_USER' '$h'; cls -1 /; bye" 2>&1) \
                && ! echo "$LIST" | grep -qiE 'not connected|login failed|not known|cls: |fatal error'; then
